@@ -52,7 +52,9 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         var evidence = await service.ConfirmationAsync(new(w.School, session.SessionId, preview.PreviewId, w.Actor.IdentityId, preview.OperationId, preview.ArgumentsFingerprint), default);
         Assert.True(evidence.Confirmed); Assert.False(evidence.ExecutionAllowed);
         Assert.False((await service.ConfirmationAsync(new(w.School, session.SessionId, preview.PreviewId, Guid.NewGuid(), preview.OperationId, preview.ArgumentsFingerprint), default)).Confirmed);
-        Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default));
+        var audited = Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default));
+        Assert.Equal(w.Actor.UserId, audited.ActorUserId); Assert.Equal("MCP", audited.Channel); Assert.Equal(preview.ArgumentsFingerprint, audited.RequestDigest);
+        Assert.Equal(w.Actor.UserId, audited.ConfirmedByUserId); Assert.NotNull(audited.ConfirmedAt);
         await service.MessageAsync(w.School, session.SessionId, new("More text"), Guid.NewGuid(), w.Actor, default);
     }
     [Fact]

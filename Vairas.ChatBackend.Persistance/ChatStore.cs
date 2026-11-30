@@ -32,10 +32,12 @@ public sealed class ChatStore(IDbContextFactory<ChatDbContext> factory, StoreOpt
     {
         await using var db = await factory.CreateDbContextAsync(ct); await db.Database.OpenConnectionAsync(ct);
         await using var command = ((NpgsqlConnection)db.Database.GetDbConnection()).CreateCommand();
-        command.CommandText = "SELECT operation_id,tool,outcome,recorded_at FROM chat_audit(@school,@limit)";
+        command.CommandText = "SELECT operation_id,tool,outcome,recorded_at,actor_user_id,channel,request_digest,requested_at,confirmed_by_user_id,confirmed_at,error_code FROM chat_audit(@school,@limit)";
         command.Parameters.AddWithValue("school", school); command.Parameters.AddWithValue("limit", limit);
         var result = new List<AuditEntry>(); await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetFieldValue<DateTimeOffset>(3)));
+        while (await reader.ReadAsync(ct)) result.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetGuid(4), reader.GetString(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetFieldValue<DateTimeOffset>(7), reader.IsDBNull(8) ? null : reader.GetGuid(8),
+            reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9), reader.IsDBNull(10) ? null : reader.GetString(10)));
         return result;
     }
     public async Task<ConfirmationEvidence> ConfirmationAsync(ConfirmationQuery query, CancellationToken ct)

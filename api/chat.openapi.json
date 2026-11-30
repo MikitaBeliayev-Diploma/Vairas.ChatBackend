@@ -2003,7 +2003,14 @@
           "operationId",
           "tool",
           "outcome",
-          "recordedAt"
+          "recordedAt",
+          "actorUserId",
+          "channel",
+          "requestDigest",
+          "requestedAt",
+          "confirmedByUserId",
+          "confirmedAt",
+          "errorCode"
         ],
         "type": "object",
         "properties": {
@@ -2020,6 +2027,43 @@
           "recordedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "actorUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "requestDigest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmedByUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "confirmedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false

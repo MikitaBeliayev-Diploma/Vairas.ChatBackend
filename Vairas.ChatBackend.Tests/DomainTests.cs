@@ -51,6 +51,8 @@ public sealed class DomainTests
         Business.ThrowsBusiness(() => ToolCatalog.Normalize("preview_lesson_booking", Wire.Element(booking), w.School));
         Business.ThrowsBusiness(() => ToolCatalog.Normalize("get_my_lessons", Wire.Element(new { from = "bad", to = "bad" }), w.School));
         Business.ThrowsBusiness(() => ToolCatalog.Normalize("get_my_lessons", Wire.Element(new { from = "2030-01-01T00:00:00Z", to = "2031-01-01T00:00:00Z" }), w.School));
+        Business.ThrowsBusiness(() => ToolCatalog.Normalize("get_my_lessons", Wire.Element(new { from = "2030-01-01T00:00:00Z", to = "2030-01-02T00:00:00Z", scope = "everyone" }), w.School));
+        Assert.Equal("school", ToolCatalog.Normalize("get_my_lessons", Wire.Element(new { from = "2030-01-01T00:00:00Z", to = "2030-01-02T00:00:00Z", scope = "school" }), w.School).GetProperty("scope").GetString());
         booking = System.Text.Json.Nodes.JsonNode.Parse(w.Booking().GetRawText())!.AsObject(); booking["endsAt"] = booking["startsAt"]!.DeepClone();
         Business.ThrowsBusiness(() => ToolCatalog.Normalize("preview_lesson_booking", Wire.Element(booking), w.School));
         Assert.Equal(6, ToolCatalog.All.Count);

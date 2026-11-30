@@ -180,7 +180,10 @@ public sealed class BusinessTests
     public async Task Audit_does_not_grant_history_and_contains_no_arguments_or_text()
     {
         var w = new TestWorld(); var (session, _) = await w.Preview(); var admin = w.Actor with { UserId = Guid.NewGuid() };
-        var audit = await w.Service.AuditAsync(w.School, 50, admin, default); Assert.Single(audit);
+        var audit = await w.Service.AuditAsync(w.School, 50, admin, default); var entry = Assert.Single(audit);
+        // US-020: the requesting user, the channel and the exact request fingerprint are named; nothing was confirmed yet.
+        Assert.Equal(w.Actor.UserId, entry.ActorUserId); Assert.Equal("MCP", entry.Channel); Assert.Equal(64, entry.RequestDigest!.Length);
+        Assert.Null(entry.ConfirmedByUserId); Assert.Null(entry.ConfirmedAt); Assert.Equal("AwaitingConfirmation", entry.Outcome);
         await Business.ThrowsBusinessAsync(() => w.Service.HistoryAsync(w.School, session.SessionId, 0, 50, admin, default));
         w.Owners.CanAudit = false; await Business.ThrowsBusinessAsync(() => w.Service.AuditAsync(w.School, 50, admin, default));
     }

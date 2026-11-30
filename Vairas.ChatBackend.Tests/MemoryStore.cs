@@ -18,7 +18,12 @@ public sealed class MemoryStore : IChatStore
         var copy = rows.ToDictionary(p => p.Key, p => p.Value.Select(v => JsonSerializer.Deserialize(JsonSerializer.Serialize(v, p.Key, Wire.Json), p.Key, Wire.Json)!).ToList());
         if (!write) gate.Release(); return new Session(this, copy, school, user, write);
     }
-    public Task<IReadOnlyList<AuditEntry>> AuditAsync(Guid school, Guid user, int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<AuditEntry>>(Rows<ToolInvocation>().Where(i => i.SchoolId == school && i.Effect == ToolEffect.Write).OrderByDescending(i => i.CreatedAt).Take(limit).Select(i => new AuditEntry(i.OperationId, i.ToolName, i.Status.ToString(), i.CreatedAt)).ToArray());
+    public Task<IReadOnlyList<AuditEntry>> AuditAsync(Guid school, Guid user, int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<AuditEntry>>(Rows<ToolInvocation>().Where(i => i.SchoolId == school && i.Effect == ToolEffect.Write).OrderByDescending(i => i.CreatedAt).Take(limit).Select(i =>
+    {
+        var confirmation = Rows<ActionConfirmation>().SingleOrDefault(c => c.SchoolId == i.SchoolId && c.ConversationId == i.ConversationId && c.InvocationId == i.Id);
+        var owner = Rows<Conversation>().Single(c => c.SchoolId == i.SchoolId && c.Id == i.ConversationId).OwnerUserId;
+        return new AuditEntry(i.OperationId, i.ToolName, i.Status.ToString(), confirmation?.ConfirmedAt ?? i.CreatedAt, owner, "MCP", i.ActionDigest, i.CreatedAt, confirmation?.ConfirmedByUserId, confirmation?.ConfirmedAt, i.ErrorCode);
+    }).ToArray());
     public Task<ConfirmationEvidence> ConfirmationAsync(ConfirmationQuery query, CancellationToken ct)
     {
         var invocation = Rows<ToolInvocation>().SingleOrDefault(i => i.SchoolId == query.SchoolId && i.ConversationId == query.SessionId && i.Id == query.PreviewId && i.OperationId == query.OperationId && i.ActionDigest == query.ArgumentsFingerprint && i.Status == InvocationStatus.Confirmed);
