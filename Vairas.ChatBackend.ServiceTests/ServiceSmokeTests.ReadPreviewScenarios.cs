@@ -42,9 +42,9 @@ public sealed partial class ServiceSmokeTests
         foreach (var target in new[] { gateway, scheduling })
         {
             await Json(target, HttpMethod.Post, "/api/v1/practical-lessons", second, new { schoolId = school }, HttpStatusCode.Forbidden);
-            await Json(target, HttpMethod.Post, "/api/v1/practical-lessons/booking-previews", second, new { schoolId = Guid.NewGuid() }, HttpStatusCode.Forbidden);
+            await Json(target, HttpMethod.Post, "/api/v1/lessons/booking-previews", second, new { schoolId = Guid.NewGuid() }, HttpStatusCode.Forbidden);
         }
-        await Json(scheduling, HttpMethod.Post, "/api/v1/practical-lessons/booking-previews", first, new { schoolId = school }, HttpStatusCode.Unauthorized);
+        await Json(scheduling, HttpMethod.Post, "/api/v1/lessons/booking-previews", first, new { schoolId = school }, HttpStatusCode.Unauthorized);
     }
     private static async Task RemainingTools(HttpClient gateway, OwnersFixture owners, SchedulingDatabase schedule, SchedulingFixture fixture, Guid school, Guid conversation, ModelFixture model, string token)
     {

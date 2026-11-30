@@ -32,8 +32,8 @@ Authoritative export: [OpenAPI](../api/chat.openapi.yaml). Все public выз�
 | `get_my_lessons` | Scheduling self lessons, school/date scope, максимум 50 |
 | `get_student_training_progress` | Learning Tracking progress с owner authorization |
 | `find_available_lessons` | Scheduling availability; branch/teacher/category/date window/duration обязательны |
-| `preview_lesson_booking` | Новый Scheduling `POST /api/v1/practical-lessons/booking-previews` |
-| `preview_lesson_rescheduling` | Новый Scheduling `POST /api/v1/practical-lessons/{lessonId}/rescheduling-previews` |
+| `preview_lesson_booking` | Новый Scheduling `POST /api/v1/lessons/booking-previews` |
+| `preview_lesson_rescheduling` | Новый Scheduling `POST /api/v1/lessons/{lessonId}/rescheduling-previews` |
 
 Scheduling preview использует текущие правила, authorization, resource revisions и native reservation reads; не вызывает mutating Evaluate и не создаёт lesson/reservation/operation/event. Booking/rescheduling permissions остаются owner permissions (в текущем Scheduling — Administrator). Preview ничего не резервирует. Изменение времени/ресурса/правил/занятости требует нового preview. Версия owner response `scheduling-preview/1`, стабильный semantic basis без короткоживущего `validUntil`.
 
