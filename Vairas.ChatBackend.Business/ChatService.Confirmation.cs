@@ -13,7 +13,7 @@ public sealed partial class ChatService
         var conversationRow = await Conversation(session, conversation, actor, access, ct); RequireModel(); await CurrentRun(session, conversation, runId, ct);
         if (await session.FindAsync<ToolInvocation>(i => i.ConversationId == conversation && i.Effect == ToolEffect.Write && (i.Status == InvocationStatus.Executing || i.Status == InvocationStatus.Unknown), ct) is not null) throw ChatErrors.Conflict("EXECUTION_IN_PROGRESS");
         foreach (var old in await session.ListAsync<ToolInvocation>(i => i.ConversationId == conversation && i.Effect == ToolEffect.Write && (i.Status == InvocationStatus.AwaitingConfirmation || i.Status == InvocationStatus.Confirmed), ct))
-        { old.Status = InvocationStatus.Cancelled; old.ErrorCode = "PREVIEW_SUPERSEDED"; old.FinishedAt = Now; old.Revision++; }
+        { old.Status = InvocationStatus.Cancelled; old.ErrorCode = "PREVIEW_SUPERSEDED"; old.FinishedAt = After(old.StartedAt ?? old.CreatedAt); old.Revision++; }
         await session.FlushAsync(ct);
         var id = Guid.NewGuid(); var operation = Guid.NewGuid(); var expires = Now.AddSeconds(Options.PreviewSeconds);
         var envelope = Wire.Element(new { schema = "vairas-chat-preview-consent/1", actorIdentityId = actor.IdentityId, actorUserId = actor.UserId, schoolId = school, conversationId = conversation, toolInvocationId = id, toolName = name, toolContractVersion = "chat-tools/1", targetContext = "Scheduling", operationId = operation, ownerPreviewVersion = owner.PreviewVersion, kind = owner.Kind, arguments = owner.Arguments, sourceRevisions = owner.SourceRevisions, displayedPreview = owner.Display, expiresAt = expires });
@@ -38,7 +38,7 @@ public sealed partial class ChatService
     {
         var tool = await session.FindAsync<ToolInvocation>(i => i.Id == preview && i.Effect == ToolEffect.Write, ct) ?? throw ChatErrors.Missing();
         await Conversation(session, tool.ConversationId, actor, access, ct);
-        if (tool.ExpiresAt <= Now && tool.Status is InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed) { tool.Status = InvocationStatus.Expired; tool.FinishedAt = Now; tool.Revision++; }
+        if (tool.ExpiresAt <= Now && tool.Status is InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed) { tool.Status = InvocationStatus.Expired; tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++; }
         return tool;
     }
     public async Task<PreviewResponse> PreviewAsync(Guid school, Guid preview, ChatActor actor, CancellationToken ct)

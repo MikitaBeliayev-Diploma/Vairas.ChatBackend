@@ -6,6 +6,12 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
 {
     private ChatOptions Options => settings.Current;
     private DateTimeOffset Now => ChatRules.Instant(clock.GetUtcNow());
+    /// <summary>
+    /// The current time, but never earlier than <paramref name="floor"/>. A wall clock can step back by a fraction of a
+    /// second (time synchronisation of a virtual machine); a start or finish stamp earlier than the stamp before it
+    /// would break the stored time order and fail the whole request.
+    /// </summary>
+    private DateTimeOffset After(DateTimeOffset floor) { var now = Now; return now < floor ? floor : now; }
     private async Task<(ChatActor Actor, SchoolAccess Access)> Admission(Guid school, ChatActor actor, CancellationToken ct)
     {
         ChatRules.Id(school);
@@ -39,9 +45,9 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
             invocation.ErrorCode = reason; invocation.FinishedAt = invocation.Status == InvocationStatus.Unknown ? null : Now; invocation.Revision++;
         }
         foreach (var run in await session.ListAsync<AssistantRun>(r => r.ConversationId == conversation.Id && (r.Status == RunStatus.Queued || r.Status == RunStatus.Running || r.Status == RunStatus.AwaitingConfirmation), ct))
-        { run.Status = RunStatus.Cancelled; run.ErrorCode = reason; run.FinishedAt = Now; run.Revision++; }
+        { run.Status = RunStatus.Cancelled; run.ErrorCode = reason; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++; }
         await session.FlushAsync(ct);
-        conversation.Status = ConversationStatus.Archived; conversation.ArchivedAt = Now; conversation.Revision++;
+        conversation.Status = ConversationStatus.Archived; conversation.ArchivedAt = After(conversation.CreatedAt); conversation.Revision++;
     }
     private async Task RecoverExpired(IChatSession session, Guid conversation, CancellationToken ct)
     {
@@ -49,7 +55,7 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
         {
             foreach (var tool in await session.ListAsync<ToolInvocation>(i => i.RunId == run.Id && !ChatRules.TerminalInvocations.Contains(i.Status), ct))
             { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Write ? InvocationStatus.Cancelled : InvocationStatus.Failed; tool.ErrorCode = "RUN_INTERRUPTED"; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : Now; tool.Revision++; }
-            run.Status = RunStatus.Failed; run.ErrorCode = "RUN_INTERRUPTED"; run.FinishedAt = Now; run.Revision++;
+            run.Status = RunStatus.Failed; run.ErrorCode = "RUN_INTERRUPTED"; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++;
         }
         await ExpirePreviews(session, conversation, ct);
         await session.FlushAsync(ct);
@@ -57,7 +63,7 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
     private async Task ExpirePreviews(IChatSession session, Guid conversation, CancellationToken ct)
     {
         foreach (var tool in await session.ListAsync<ToolInvocation>(i => i.ConversationId == conversation && i.Effect == ToolEffect.Write && (i.Status == InvocationStatus.AwaitingConfirmation || i.Status == InvocationStatus.Confirmed) && i.ExpiresAt <= Now, ct))
-        { tool.Status = InvocationStatus.Expired; tool.FinishedAt = Now; tool.Revision++; }
+        { tool.Status = InvocationStatus.Expired; tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++; }
     }
     private static SessionResponse SessionDto(Conversation c) => new(c.Id, c.SchoolId, c.Status.ToString(), c.Revision, c.CreatedAt, c.ExecutionProfile);
 

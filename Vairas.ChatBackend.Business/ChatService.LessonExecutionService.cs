@@ -59,7 +59,7 @@ public sealed partial class ChatService
                 session.Add(new ActionConfirmation { SchoolId = school, ConversationId = tool.ConversationId, InvocationId = preview, ConfirmedByUserId = actor.UserId, ConfirmedDigest = tool.ActionDigest!, ConfirmedAt = Now });
                 await session.FlushAsync(ct); tool.Status = InvocationStatus.Confirmed; tool.Revision++; await session.FlushAsync(ct);
             }
-            tool.Status = InvocationStatus.Executing; tool.StartedAt = Now; tool.Revision++; action = FrozenAction(tool);
+            tool.Status = InvocationStatus.Executing; tool.StartedAt = After(tool.CreatedAt); tool.Revision++; action = FrozenAction(tool);
             Fresh(actor, access); await session.CommitAsync(ct);
         }
         LessonActionReceipt receipt;

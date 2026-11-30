@@ -41,7 +41,7 @@ public sealed partial class ChatService
             session.Add(input); await session.FlushAsync(ct);
             var created = new AssistantRun { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, TriggerMessageId = input.Id, ModelDeploymentId = deployment.Id, ExecutionProfile = c.ExecutionProfile, PromptVersion = model.PromptVersion, CreatedAt = Now, DeadlineAt = Now.AddSeconds(Options.RunSeconds) };
             session.Add(created); await session.FlushAsync(ct);
-            created.Status = RunStatus.Running; created.StartedAt = Now; created.Revision++; runId = created.Id;
+            created.Status = RunStatus.Running; created.StartedAt = After(created.CreatedAt); created.Revision++; runId = created.Id;
             Fresh(actor, access); await session.CommitAsync(ct);
         }
         try
@@ -68,7 +68,7 @@ public sealed partial class ChatService
                     var latest = (await finish.ListAsync<ChatMessage>(m => m.ConversationId == conversation, deadline.Token, 1, true)).Single();
                     var response = new ChatMessage { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, Role = MessageRole.Assistant, Content = turn.Text, SequenceNo = latest.SequenceNo + 1, CreatedAt = Now };
                     finish.Add(response); await finish.FlushAsync(deadline.Token);
-                    running.ResponseMessageId = response.Id; running.Status = RunStatus.Completed; running.FinishedAt = Now; running.Revision++;
+                    running.ResponseMessageId = response.Id; running.Status = RunStatus.Completed; running.FinishedAt = After(running.StartedAt ?? running.CreatedAt); running.Revision++;
                     running.InputTokens = inputKnown ? inputTokens : null; running.OutputTokens = outputKnown ? outputTokens : null;
                     var reply = await Reply(finish, conversation, running, deadline.Token);
                     Fresh(actor, access); await finish.CommitAsync(deadline.Token); return reply;
@@ -130,7 +130,7 @@ public sealed partial class ChatService
         {
             RequireModel(); await CurrentRun(session, conversation, runId, ct);
             var tool = new ToolInvocation { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, RunId = runId, SequenceNo = sequence, ToolName = name, TargetContext = name == "get_student_training_progress" ? "LearningTracking" : name == "get_my_enrollments" ? "SchoolManagement" : "Scheduling", CanonicalArguments = ChatRules.Canonical(arguments), OperationId = Guid.NewGuid(), Status = InvocationStatus.Prepared, CreatedAt = Now };
-            session.Add(tool); await session.FlushAsync(ct); tool.Status = InvocationStatus.Executing; tool.StartedAt = Now; tool.Revision++; invocation = tool.Id; await session.CommitAsync(ct);
+            session.Add(tool); await session.FlushAsync(ct); tool.Status = InvocationStatus.Executing; tool.StartedAt = After(tool.CreatedAt); tool.Revision++; invocation = tool.Id; await session.CommitAsync(ct);
         }
         var result = await owners.ReadToolAsync(name, arguments, school, actor, ct);
         if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768) throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
@@ -139,7 +139,7 @@ public sealed partial class ChatService
             RequireModel(); await CurrentRun(finish, conversation, runId, ct);
             var tool = await finish.FindAsync<ToolInvocation>(t => t.Id == invocation, ct) ?? throw ChatErrors.Missing();
             if (tool.Status != InvocationStatus.Executing) throw ChatErrors.Conflict("RUN_CLOSED");
-            tool.Status = InvocationStatus.Succeeded; tool.FinishedAt = Now; tool.Revision++;
+            tool.Status = InvocationStatus.Succeeded; tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++;
             // Owner facts are transient model context; they are not retained as tool-result history.
             await finish.CommitAsync(ct);
         }
@@ -155,7 +155,7 @@ public sealed partial class ChatService
             if (run is null || !ChatRules.Active(run.Status)) return;
             foreach (var tool in await session.ListAsync<ToolInvocation>(t => t.RunId == runId && !ChatRules.TerminalInvocations.Contains(t.Status), cleanup.Token))
             { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Read ? InvocationStatus.Failed : InvocationStatus.Cancelled; tool.ErrorCode = code; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : Now; tool.Revision++; }
-            run.Status = RunStatus.Failed; run.ErrorCode = code; run.FinishedAt = Now; run.Revision++; await session.CommitAsync(cleanup.Token);
+            run.Status = RunStatus.Failed; run.ErrorCode = code; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++; await session.CommitAsync(cleanup.Token);
         }
         catch (Exception) { /* A later authenticated access performs deadline-based recovery. */ }
     }
