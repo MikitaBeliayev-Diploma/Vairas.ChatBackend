@@ -53,7 +53,7 @@ dotnet test Vairas.ChatBackend.slnx             # Docker required for PostgreSQL
 ```
 
 API exports: `api/`. Extended notes, design sources, validation reports and evidence:
-`../../Documentation/Backend/Vairas.ChatBackend/`.
+`../../Documentation/Communication/Api/chat.openapi.yaml` (published contract) and `../../Documentation/Database/chat-backend/` (database).
 
 ## Tests and coverage
 
