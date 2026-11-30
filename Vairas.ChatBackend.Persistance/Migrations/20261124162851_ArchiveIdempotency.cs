@@ -28,7 +28,7 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                 table: "conversation",
                 columns: new[] { "owner_user_id", "archive_request_id" },
                 unique: true);
-            migrationBuilder.Sql("ALTER TABLE conversation ADD CONSTRAINT conversation_archive_request_ck CHECK ((archive_request_id IS NULL AND archive_expected_revision IS NULL) OR (archive_request_id IS NOT NULL AND archive_expected_revision IS NOT NULL AND archive_expected_revision > 0 AND status='Archived'))");
+            migrationBuilder.Sql("ALTER TABLE conversation ADD CONSTRAINT conversation_archive_request_ck CHECK ((archive_request_id IS NULL AND archive_expected_revision IS NULL) OR (archive_request_id IS NOT NULL AND archive_expected_revision IS NOT NULL AND archive_expected_revision > 0 AND status='Archived'));");
         }
 
         /// <inheritdoc />
