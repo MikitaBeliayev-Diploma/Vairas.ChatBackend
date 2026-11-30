@@ -61,7 +61,7 @@ Requirements: .NET SDK 10 and Docker (PostgreSQL integration tests start a throw
 
 ```powershell
 dotnet test Vairas.ChatBackend.slnx                  # unit + integration tests
-dotnet test Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj   # end-to-end smoke test (not part of the solution)
+dotnet test Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj   # end-to-end smoke test only (it is also part of the solution run)
 dotnet test Vairas.ChatBackend.slnx --collect:"XPlat Code Coverage" --settings coverage.runsettings --results-directory TestResults   # measure coverage
 ```
 
