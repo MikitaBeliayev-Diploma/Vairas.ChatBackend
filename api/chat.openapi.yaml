@@ -10,6 +10,7 @@ paths:
     post:
       tags:
         - chat
+      summary: Start a private conversation with the assistant in the selected school.
       operationId: createChatSession
       parameters:
         - name: Idempotency-Key
@@ -84,6 +85,7 @@ paths:
     get:
       tags:
         - chat
+      summary: List the caller's own conversations in the selected school.
       operationId: listChatSessions
       parameters:
         - name: schoolId
@@ -173,6 +175,7 @@ paths:
     get:
       tags:
         - chat
+      summary: Read one of the caller's conversations.
       operationId: getChatSession
       parameters:
         - name: schoolId
@@ -248,6 +251,7 @@ paths:
     get:
       tags:
         - chat
+      summary: Read the messages of one of the caller's conversations in order.
       operationId: getChatHistory
       parameters:
         - name: schoolId
@@ -340,6 +344,7 @@ paths:
     post:
       tags:
         - chat
+      summary: Send a message; the assistant answers from fresh owner facts and may prepare one change preview.
       operationId: sendChatMessage
       parameters:
         - name: schoolId
@@ -427,6 +432,7 @@ paths:
     get:
       tags:
         - chat
+      summary: Read the state of one assistant run.
       operationId: getAssistantRun
       parameters:
         - name: schoolId
@@ -508,6 +514,7 @@ paths:
     post:
       tags:
         - chat
+      summary: Archive a conversation; no further message is accepted.
       operationId: archiveChatSession
       parameters:
         - name: schoolId
@@ -595,6 +602,7 @@ paths:
     get:
       tags:
         - chat
+      summary: Read a prepared change exactly as the caller is asked to confirm it.
       operationId: getChatActionPreview
       parameters:
         - name: schoolId
@@ -670,6 +678,7 @@ paths:
     post:
       tags:
         - chat
+      summary: Record the caller's explicit approval of exactly one preview; nothing is executed.
       operationId: recordExactChatApproval
       parameters:
         - name: schoolId
@@ -763,6 +772,7 @@ paths:
     post:
       tags:
         - chat
+      summary: Approve and execute exactly one prepared lesson change through the owning service.
       operationId: executeConfirmedChatLessonAction
       parameters:
         - name: schoolId
@@ -868,6 +878,7 @@ paths:
     get:
       tags:
         - chat
+      summary: Read the outcome of an executed lesson change.
       operationId: getChatLessonExecution
       parameters:
         - name: schoolId
@@ -943,6 +954,7 @@ paths:
     post:
       tags:
         - Vairas.ChatBackend
+      summary: Tell the owning service whether one exact lesson action was confirmed by its user.
       operationId: authorizeExactChatLessonAction
       requestBody:
         content:
@@ -1012,6 +1024,7 @@ paths:
     get:
       tags:
         - chat
+      summary: 'List who requested and confirmed assistant-prepared changes in the school, with outcomes.'
       operationId: getAssistantAudit
       parameters:
         - name: schoolId
@@ -1091,6 +1104,7 @@ paths:
     post:
       tags:
         - chat-internal
+      summary: Tell a workload whether one exact preview was confirmed by one identity.
       operationId: queryRecordedChatConfirmation
       requestBody:
         content:

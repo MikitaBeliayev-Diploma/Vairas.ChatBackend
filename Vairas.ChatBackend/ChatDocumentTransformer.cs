@@ -4,6 +4,24 @@ namespace Vairas.ChatBackend;
 
 public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpenApiDocumentTransformer
 {
+    /// <summary>Summaries of operations that have no XML documentation comment.</summary>
+    private static readonly Dictionary<string, string> Summaries = new(StringComparer.Ordinal)
+    {
+        ["createChatSession"] = "Start a private conversation with the assistant in the selected school.",
+        ["listChatSessions"] = "List the caller's own conversations in the selected school.",
+        ["getChatSession"] = "Read one of the caller's conversations.",
+        ["getChatHistory"] = "Read the messages of one of the caller's conversations in order.",
+        ["sendChatMessage"] = "Send a message; the assistant answers from fresh owner facts and may prepare one change preview.",
+        ["getAssistantRun"] = "Read the state of one assistant run.",
+        ["archiveChatSession"] = "Archive a conversation; no further message is accepted.",
+        ["getChatActionPreview"] = "Read a prepared change exactly as the caller is asked to confirm it.",
+        ["recordExactChatApproval"] = "Record the caller's explicit approval of exactly one preview; nothing is executed.",
+        ["executeConfirmedChatLessonAction"] = "Approve and execute exactly one prepared lesson change through the owning service.",
+        ["getChatLessonExecution"] = "Read the outcome of an executed lesson change.",
+        ["authorizeExactChatLessonAction"] = "Tell the owning service whether one exact lesson action was confirmed by its user.",
+        ["getAssistantAudit"] = "List who requested and confirmed assistant-prepared changes in the school, with outcomes.",
+        ["queryRecordedChatConfirmation"] = "Tell a workload whether one exact preview was confirmed by one identity.",
+    };
     public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
     {
         document.Info.Title = "Vairas Chat Backend API"; document.Info.Version = "1.0.0";
@@ -21,6 +39,11 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
             if (path.EndsWith("/confirmations", StringComparison.Ordinal) || path.EndsWith("/executions", StringComparison.Ordinal))
             { operation.Parameters ??= []; operation.Parameters.Add(new OpenApiParameter { Name = "Origin", In = ParameterLocation.Header, Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.String }, Description = "Exact configured first-party HTTPS origin." }); }
         }
+        foreach (var (namedPath, namedItem) in document.Paths)
+            foreach (var (namedMethod, named) in namedItem.Operations ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(named.Summary) && named.OperationId is { } known && Summaries.TryGetValue(known, out var summary)) named.Summary = summary;
+            }
         return Task.CompletedTask;
     }
 }
