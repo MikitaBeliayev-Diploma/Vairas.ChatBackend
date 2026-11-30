@@ -16,6 +16,8 @@ public static class ConfigureOptions
         AddValidated<ModelOptions, ModelOptionsValidator>(services, configuration.GetSection("Model"));
         AddValidated<ChatBrowserOptions, ChatBrowserOptionsValidator>(services, configuration.GetSection("Chat"));
         AddValidated<ChatOptions, ChatOptionsValidator>(services, configuration.GetSection("Chat"));
+        AddValidated<PromptOptions, PromptOptionsValidator>(services, configuration.GetSection("Prompt"));
+        services.AddSingleton<ISystemPrompt, Vairas.ChatBackend.Integrations.PromptLibrary>();
         services.AddOptions<McpOptions>().Bind(configuration.GetSection("Mcp"));
         services.AddOptions<StoreOptions>().Bind(configuration.GetSection("Store"));
         // Infrastructure adapters take the plain settings objects; hosts and tests may replace them.

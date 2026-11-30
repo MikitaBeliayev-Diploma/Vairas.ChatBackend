@@ -48,17 +48,20 @@ public sealed class AdapterTests
         using var http = new HttpClient(handler);
         var azure = new AzureOpenAIClient(new Uri("https://synthetic.openai.azure.com/"), new AzureKeyCredential("synthetic-api-key"), new AzureOpenAIClientOptions { Transport = new HttpClientPipelineTransport(http), RetryPolicy = new ClientRetryPolicy(0) });
         using var client = azure.GetChatClient("synthetic").AsIChatClient();
-        var turn = await AzureModelAdapter.GenerateWithAsync(client, [new("user", "Read synthetic enrollments")], ToolCatalog.All, default);
+        var turn = await AzureModelAdapter.GenerateWithAsync(client, "SYSTEM-PROMPT-FROM-FILES", [new("user", "Read synthetic enrollments")], ToolCatalog.All, default);
         Assert.Single(turn.Calls); Assert.Equal("get_my_enrollments", turn.Calls[0].Name); Assert.Equal(3, turn.InputTokens); Assert.Equal(4, turn.OutputTokens);
         using var requestBody = JsonDocument.Parse(body!);
         var tools = requestBody.RootElement.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("function").GetProperty("name").GetString()).ToArray();
         Assert.Equal(6, tools.Length); Assert.DoesNotContain("create_lesson_booking", tools); Assert.DoesNotContain("confirm", tools);
         Assert.DoesNotContain("synthetic-workload-token", body); Assert.Equal(1, handler.Count);
+        // The system message is exactly the composed prompt: nothing is hard-coded in the adapter.
+        var first = requestBody.RootElement.GetProperty("messages")[0];
+        Assert.Equal("system", first.GetProperty("role").GetString()); Assert.Equal("SYSTEM-PROMPT-FROM-FILES", first.GetProperty("content").GetString());
     }
     [Fact]
     public async Task Model_configuration_never_enables_unapproved_personal_data_or_implicit_provider_fallback()
     {
-        using var adapter = new AzureModelAdapter(new() { Enabled = false });
+        using var adapter = new AzureModelAdapter(new() { Enabled = false }, new FixedPrompt(), TimeProvider.System);
         Assert.False(adapter.Enabled);
         await Business.ThrowsBusinessAsync(() => adapter.GenerateAsync(new(), [], ToolCatalog.All, default));
     }

@@ -1,0 +1,23 @@
+# Scenario: reading schedule and progress
+
+Use when the person asks what lessons they have, when the next lesson is, how far their training has progressed, or
+which enrollments they hold.
+
+1. Pick the tool:
+   - `get_my_lessons` — lessons in a date range. Use `scope: "school"` only when an administrator asks about the whole
+     school; otherwise omit `scope`.
+   - `get_my_enrollments` — the person's enrollments in this school.
+   - `get_student_training_progress` — progress of one enrollment. If the person has several enrollments and did not
+     say which, call `get_my_enrollments` first or ask.
+   - `find_available_lessons` — free slots for a learner, an instructor and a duration. These are provisional and hold
+     nothing.
+2. If the person gave no dates, use the next 7 days and say which range you used.
+3. Answer with the facts from the tool result: date, time, kind of lesson, status. Keep the order of the result.
+4. If the result is empty, say so plainly and name the range you looked at.
+
+Example
+
+User: When is my next driving lesson?
+Assistant (tool call): `get_my_lessons` with `from` = now, `to` = now + 7 days
+Assistant: Your next lesson is a practical lesson on 3 December, 13:00–13:45 UTC, status Scheduled. I looked at the
+next 7 days.

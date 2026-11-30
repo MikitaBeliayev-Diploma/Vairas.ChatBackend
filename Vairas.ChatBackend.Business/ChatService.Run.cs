@@ -39,7 +39,7 @@ public sealed partial class ChatService
             var latest = (await session.ListAsync<ChatMessage>(m => m.ConversationId == conversation, ct, 1, true)).SingleOrDefault();
             var input = new ChatMessage { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, SequenceNo = (latest?.SequenceNo ?? 0) + 1, Role = MessageRole.User, Content = request.Text, ClientRequestId = operation, CreatedAt = Now };
             session.Add(input); await session.FlushAsync(ct);
-            var created = new AssistantRun { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, TriggerMessageId = input.Id, ModelDeploymentId = deployment.Id, ExecutionProfile = c.ExecutionProfile, CreatedAt = Now, DeadlineAt = Now.AddSeconds(Options.RunSeconds) };
+            var created = new AssistantRun { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, TriggerMessageId = input.Id, ModelDeploymentId = deployment.Id, ExecutionProfile = c.ExecutionProfile, PromptVersion = model.PromptVersion, CreatedAt = Now, DeadlineAt = Now.AddSeconds(Options.RunSeconds) };
             session.Add(created); await session.FlushAsync(ct);
             created.Status = RunStatus.Running; created.StartedAt = Now; created.Revision++; runId = created.Id;
             Fresh(actor, access); await session.CommitAsync(ct);
