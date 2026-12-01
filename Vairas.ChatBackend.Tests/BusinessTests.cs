@@ -187,6 +187,12 @@ public sealed class BusinessTests
         // US-020: the requesting user, the channel and the exact request fingerprint are named; nothing was confirmed yet.
         Assert.Equal(w.Actor.UserId, entry.ActorUserId); Assert.Equal("MCP", entry.Channel); Assert.Equal(64, entry.RequestDigest!.Length);
         Assert.Null(entry.ConfirmedByUserId); Assert.Null(entry.ConfirmedAt); Assert.Equal("AwaitingConfirmation", entry.Outcome);
+        // AC-052: the audit narrows to one outcome, one tool, one attempt, or the page before a moment.
+        Assert.Single(await w.Service.AuditAsync(w.School, 50, admin, default, new(Outcome: "AwaitingConfirmation", Tool: entry.Tool, OperationId: entry.OperationId)));
+        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(Outcome: "Rejected")));
+        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(OperationId: Guid.NewGuid())));
+        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(Before: entry.RequestedAt)));
+        await Business.ThrowsBusinessAsync(() => w.Service.AuditAsync(w.School, 50, admin, default, new(Outcome: "anything")));
         await Business.ThrowsBusinessAsync(() => w.Service.HistoryAsync(w.School, session.SessionId, 0, 50, admin, default));
         w.Owners.CanAudit = false; await Business.ThrowsBusinessAsync(() => w.Service.AuditAsync(w.School, 50, admin, default));
     }

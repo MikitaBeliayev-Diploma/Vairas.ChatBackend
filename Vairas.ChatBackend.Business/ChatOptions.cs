@@ -11,5 +11,6 @@ public sealed class ChatOptions
     public int MaxToolCalls { get; set; } = 4;
     public bool EmergencyDisabled { get; set; }
     public bool RecoveryWorkerEnabled { get; set; } = true;
-    public bool ConfirmedLessonActionsEnabled { get; set; }
+    /// <summary>Execution of actions a person confirmed in the assistant (AC-049). On by default; set false to switch the capability off.</summary>
+    public bool ConfirmedLessonActionsEnabled { get; set; } = true;
 }
