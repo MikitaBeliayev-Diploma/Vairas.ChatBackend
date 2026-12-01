@@ -132,7 +132,7 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
     public async Task<IReadOnlyList<AuditEntry>> AuditAsync(Guid school, int limit, ChatActor actor, CancellationToken ct, AuditFilter? filter = null)
     {
         if (limit is < 1 or > 100) throw ChatErrors.Invalid();
-        if (filter is { Outcome: { } outcome } && !Enum.TryParse<InvocationStatus>(outcome, false, out _) || filter is { Tool: { Length: > 64 } } || filter?.Tool == "" || filter?.OperationId == Guid.Empty) throw ChatErrors.Invalid();
+        if (filter is { Outcome: { } outcome } && !Enum.GetNames<InvocationStatus>().Contains(outcome) || filter is { Tool: { Length: > 64 } } || filter?.Tool == "" || filter?.OperationId == Guid.Empty) throw ChatErrors.Invalid();
         (actor, var access) = await Admission(school, actor, ct); if (!access.Allowed || !access.CanAudit) throw ChatErrors.Missing();
         Fresh(actor, access); return await store.AuditAsync(school, actor.UserId, limit, ct, filter);
     }
