@@ -32,9 +32,10 @@ public sealed class ChatStore(IDbContextFactory<ChatDbContext> factory, StoreOpt
     {
         await using var db = await factory.CreateDbContextAsync(ct); await db.Database.OpenConnectionAsync(ct);
         await using var command = ((NpgsqlConnection)db.Database.GetDbConnection()).CreateCommand();
-        command.CommandText = "SELECT operation_id,tool,outcome,recorded_at,actor_user_id,channel,request_digest,requested_at,confirmed_by_user_id,confirmed_at,error_code FROM chat_audit_page(@school,@limit,@before,@outcome,@tool,@operation)";
+        command.CommandText = "SELECT operation_id,tool,outcome,recorded_at,actor_user_id,channel,request_digest,requested_at,confirmed_by_user_id,confirmed_at,error_code FROM chat_audit_page(@school,@limit,@before,@beforeOperation,@outcome,@tool,@operation)";
         command.Parameters.AddWithValue("school", school); command.Parameters.AddWithValue("limit", limit);
         command.Parameters.Add(new("before", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)filter?.Before?.ToUniversalTime() ?? DBNull.Value });
+        command.Parameters.Add(new("beforeOperation", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)filter?.BeforeOperationId ?? DBNull.Value });
         command.Parameters.Add(new("outcome", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)filter?.Outcome ?? DBNull.Value });
         command.Parameters.Add(new("tool", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)filter?.Tool ?? DBNull.Value });
         command.Parameters.Add(new("operation", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)filter?.OperationId ?? DBNull.Value });

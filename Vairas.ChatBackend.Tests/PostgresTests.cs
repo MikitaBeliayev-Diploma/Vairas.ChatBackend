@@ -55,6 +55,9 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         var audited = Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default));
         Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default, new(Outcome: audited.Outcome, Tool: audited.Tool, OperationId: audited.OperationId)));
         Assert.Empty(await service.AuditAsync(w.School, 50, w.Actor, default, new(Before: audited.RequestedAt)));
+        // An entry requested at the very instant of the page boundary is on the next page when the boundary names a later operation.
+        Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default, new(Before: audited.RequestedAt, BeforeOperationId: Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"))));
+        Assert.Empty(await service.AuditAsync(w.School, 50, w.Actor, default, new(Before: audited.RequestedAt, BeforeOperationId: audited.OperationId)));
         Assert.Equal(w.Actor.UserId, audited.ActorUserId); Assert.Equal("MCP", audited.Channel); Assert.Equal(preview.ArgumentsFingerprint, audited.RequestDigest);
         Assert.Equal(w.Actor.UserId, audited.ConfirmedByUserId); Assert.NotNull(audited.ConfirmedAt);
         await service.MessageAsync(w.School, session.SessionId, new("More text"), Guid.NewGuid(), w.Actor, default);
