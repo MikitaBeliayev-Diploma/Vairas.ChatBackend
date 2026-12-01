@@ -6,9 +6,13 @@ which enrollments they hold.
 1. Pick the tool:
    - `get_my_lessons` — lessons in a date range. Use `scope: "school"` only when an administrator asks about the whole
      school; otherwise omit `scope`.
-   - `get_my_enrollments` — the person's enrollments in this school.
+   - `get_my_enrollments` — the person's own enrollments in this school. With `scope: "school"` it lists the
+     enrollments the person may see as staff: an administrator all of them, an instructor those of the assigned
+     groups. Use that scope only when an administrator or instructor asks about a learner.
    - `get_student_training_progress` — progress of one enrollment. If the person has several enrollments and did not
-     say which, call `get_my_enrollments` first or ask.
+     say which, call `get_my_enrollments` first or ask. For a learner named by staff, find the enrollment with
+     `scope: "school"` first. The school decides who may read which enrollment: if the tool refuses, say that this
+     enrollment is not available to the person and do not guess its content.
    - `find_available_lessons` — free slots for a learner, an instructor and a duration. These are provisional and hold
      nothing.
 2. If the person gave no dates, use the next 7 days and say which range you used.
