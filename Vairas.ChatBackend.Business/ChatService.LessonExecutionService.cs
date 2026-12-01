@@ -40,9 +40,11 @@ public sealed partial class ChatService
             if (snapshot.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed)) return ExecutionDto(snapshot);
         }
         if (!Options.ConfirmedLessonActionsEnabled || actions is null) throw ChatErrors.Dependency("LESSON_ACTIONS_DISABLED");
-        var current = await owners.PreviewAsync(snapshot.ToolName, Wire.Read<JsonElement>(snapshot.CanonicalArguments), school, actor, ct);
+        OwnerPreview current;
+        try { current = await owners.PreviewAsync(snapshot.ToolName, Wire.Read<JsonElement>(snapshot.CanonicalArguments), school, actor, ct); }
+        catch (BusinessException refused) when (Explainable(refused)) { await RefuseStored(school, preview, refused.Code, actor, ct); throw; }
         var saved = Wire.Read<JsonElement>(snapshot.Preview!);
-        if (current.PreviewVersion != saved.GetProperty("ownerPreviewVersion").GetString() || ChatRules.Hash(current.Arguments) != ChatRules.Hash(saved.GetProperty("arguments")) || ChatRules.Hash(current.SourceRevisions) != ChatRules.Hash(saved.GetProperty("sourceRevisions")) || ChatRules.Hash(current.Display) != ChatRules.Hash(saved.GetProperty("displayedPreview"))) throw ChatErrors.Conflict("PREVIEW_STALE");
+        if (current.PreviewVersion != saved.GetProperty("ownerPreviewVersion").GetString() || ChatRules.Hash(current.Arguments) != ChatRules.Hash(saved.GetProperty("arguments")) || ChatRules.Hash(current.SourceRevisions) != ChatRules.Hash(saved.GetProperty("sourceRevisions")) || ChatRules.Hash(current.Display) != ChatRules.Hash(saved.GetProperty("displayedPreview"))) { await RefuseStored(school, preview, "PREVIEW_STALE", actor, ct); throw ChatErrors.Conflict("PREVIEW_STALE"); }
         (actor, access) = await Admission(school, actor, ct);
         LessonAction action;
         await using (var session = await store.OpenAsync(school, actor.UserId, true, ct))

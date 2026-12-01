@@ -77,17 +77,37 @@ public sealed partial class ChatService
                 history.Add(new("assistant", null, turn.Calls));
                 foreach (var call in turn.Calls)
                 {
-                    calls++; var definition = ToolCatalog.Definition(call.Name); var arguments = ToolCatalog.Normalize(call.Name, call.Arguments, school);
+                    calls++; var definition = ToolCatalog.Definition(call.Name);
+                    JsonElement arguments; JsonElement result;
+                    // A refusal the person can act on is handed back to the model as the tool result, so it can explain the
+                    // reason or ask for the missing detail; the run is aborted only when the assistant itself cannot continue.
+                    try { arguments = ToolCatalog.Normalize(call.Name, call.Arguments, school); }
+                    catch (BusinessException refused) when (Explainable(refused))
+                    {
+                        // A change asked for with arguments the assistant may not use (another school, a malformed value) is a refused attempt too.
+                        if (definition.Preview && call.Arguments.ValueKind == JsonValueKind.Object)
+                            await RejectedPreview(school, conversation, runId, ++toolSequence, call.Name, call.Arguments, refused.Code, actor, deadline.Token);
+                        history.Add(new("tool", Refusal(refused).GetRawText(), CallId: call.Id)); continue;
+                    }
                     if (definition.Preview && previewCreated) throw ChatErrors.Invalid("PREVIEW_LIMIT_EXCEEDED");
                     (actor, access) = await Admission(school, actor, deadline.Token); if (!access.Allowed) throw ChatErrors.Missing();
-                    JsonElement result;
                     if (definition.Preview)
                     {
-                        var owner = await owners.PreviewAsync(call.Name, arguments, school, actor, deadline.Token);
+                        OwnerPreview owner;
+                        try { owner = await owners.PreviewAsync(call.Name, arguments, school, actor, deadline.Token); }
+                        catch (BusinessException refused) when (Explainable(refused))
+                        {
+                            await RejectedPreview(school, conversation, runId, ++toolSequence, call.Name, arguments, refused.Code, actor, deadline.Token);
+                            history.Add(new("tool", Refusal(refused).GetRawText(), CallId: call.Id)); continue;
+                        }
                         var preview = await SavePreview(school, conversation, runId, ++toolSequence, call.Name, arguments, owner, actor, deadline.Token);
                         previewCreated = true; result = Wire.Element(preview);
                     }
-                    else result = await ReadTool(school, conversation, runId, ++toolSequence, call.Name, arguments, actor, deadline.Token);
+                    else
+                    {
+                        try { result = await ReadTool(school, conversation, runId, ++toolSequence, call.Name, arguments, actor, deadline.Token); }
+                        catch (BusinessException refused) when (Explainable(refused)) { history.Add(new("tool", Refusal(refused).GetRawText(), CallId: call.Id)); continue; }
+                    }
                     if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768) throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
                     history.Add(new("tool", result.GetRawText(), CallId: call.Id));
                 }
@@ -103,6 +123,10 @@ public sealed partial class ChatService
             throw ChatErrors.Dependency(code);
         }
     }
+    /// <summary>Refusals a person can understand and act on: invalid input, a denied or missing resource, a conflict, a broken rule.</summary>
+    private static bool Explainable(BusinessException e) => e is BadRequestException or ForbiddenException or NotFoundException or ConflictException or UnprocessableEntityException;
+    private static JsonElement Refusal(BusinessException e) => Wire.Element(new { refused = true, code = e.Code,
+        instruction = "The action was not carried out. Tell the person the reason in plain words using this code, or ask for the missing detail. Do not repeat the call with invented values." });
     private void RequireModel() { if (Options.EmergencyDisabled || !model.Enabled) throw ChatErrors.Dependency("MODEL_DISABLED"); }
     private async Task<AssistantRun> CurrentRun(IChatSession session, Guid conversation, Guid run, CancellationToken ct)
     {
@@ -120,7 +144,7 @@ public sealed partial class ChatService
     {
         if (run.Status != RunStatus.Completed) throw ChatErrors.Conflict(ChatRules.Active(run.Status) ? "RUN_IN_PROGRESS" : run.ErrorCode ?? "RUN_FAILED");
         var message = await session.FindAsync<ChatMessage>(m => m.ConversationId == conversation && m.Id == run.ResponseMessageId, ct) ?? throw ChatErrors.Dependency("RUN_STATE_INVALID");
-        var preview = (await session.ListAsync<ToolInvocation>(i => i.RunId == run.Id && i.Effect == ToolEffect.Write, ct, 1)).SingleOrDefault();
+        var preview = (await session.ListAsync<ToolInvocation>(i => i.RunId == run.Id && i.Effect == ToolEffect.Write, ct)).SingleOrDefault(i => !RefusedAtPreview(i));
         return new(message.Id, message.Content, preview?.Id, run.Id);
     }
     private async Task<JsonElement> ReadTool(Guid school, Guid conversation, Guid runId, int sequence, string name, JsonElement arguments, ChatActor actor, CancellationToken ct)
@@ -132,7 +156,15 @@ public sealed partial class ChatService
             var tool = new ToolInvocation { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, RunId = runId, SequenceNo = sequence, ToolName = name, TargetContext = name == "get_student_training_progress" ? "LearningTracking" : name == "get_my_enrollments" ? "SchoolManagement" : "Scheduling", CanonicalArguments = ChatRules.Canonical(arguments), OperationId = Guid.NewGuid(), Status = InvocationStatus.Prepared, CreatedAt = Now };
             session.Add(tool); await session.FlushAsync(ct); tool.Status = InvocationStatus.Executing; tool.StartedAt = After(tool.CreatedAt); tool.Revision++; invocation = tool.Id; await session.CommitAsync(ct);
         }
-        var result = await owners.ReadToolAsync(name, arguments, school, actor, ct);
+        JsonElement result;
+        try { result = await owners.ReadToolAsync(name, arguments, school, actor, ct); }
+        catch (BusinessException refused) when (Explainable(refused))
+        {
+            await using var close = await store.OpenAsync(school, actor.UserId, true, ct);
+            if (await close.FindAsync<ToolInvocation>(t => t.Id == invocation, ct) is { Status: InvocationStatus.Executing } open)
+            { open.Status = InvocationStatus.Rejected; open.ErrorCode = refused.Code; open.FinishedAt = After(open.StartedAt ?? open.CreatedAt); open.Revision++; await close.CommitAsync(ct); }
+            throw;
+        }
         if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768) throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
         await using (var finish = await store.OpenAsync(school, actor.UserId, true, ct))
         {

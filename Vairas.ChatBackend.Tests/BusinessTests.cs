@@ -12,13 +12,16 @@ public sealed class BusinessTests
     {
         var w = new TestWorld(); var session = await w.Session();
         w.Model.Turns.Enqueue(new(null, [new("ambiguous", "get_student_training_progress", Wire.Element(new { }))]));
-        var error = await Business.ThrowsBusinessAsync(() => w.Service.MessageAsync(w.School, session.SessionId,
-            new("I have two active enrollments. Show my progress."), Guid.NewGuid(), w.Actor, default));
-        Assert.Equal("MISSING_TOOL_ARGUMENT", error.Code);
+        w.Model.Turns.Enqueue(new("You have two active enrollments. Which one do you mean?", []));
+        var reply = await w.Service.MessageAsync(w.School, session.SessionId,
+            new("I have two active enrollments. Show my progress."), Guid.NewGuid(), w.Actor, default);
+        // AC-047: the validation result goes back to the model, which asks instead of guessing; nothing reaches the owner.
+        Assert.Equal("You have two active enrollments. Which one do you mean?", reply.Text);
+        Assert.Contains("MISSING_TOOL_ARGUMENT", Assert.Single(w.Model.Prompts.Last(), m => m.Role == "tool").Text);
         Assert.Equal(0, w.Owners.Reads);
         Assert.Empty(w.Store.Rows<ToolInvocation>());
         Assert.Empty(w.Store.Rows<ActionConfirmation>());
-        Assert.Equal(RunStatus.Failed, Assert.Single(w.Store.Rows<AssistantRun>()).Status);
+        Assert.Equal(RunStatus.Completed, Assert.Single(w.Store.Rows<AssistantRun>()).Status);
     }
     [Fact]
     public async Task Session_cursor_keeps_rows_created_at_the_same_instant()

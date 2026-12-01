@@ -40,7 +40,10 @@ public sealed class McpTools(IHttpClientFactory clients, DependencyOptions depen
             {
                 var code = "MCP_TOOL_REJECTED";
                 var text = result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().FirstOrDefault()?.Text;
-                if (text is not null && text.Length <= 1024) { using var error = JsonDocument.Parse(text); var candidate = error.RootElement.GetProperty("code").GetString(); if (candidate is not null && System.Text.RegularExpressions.Regex.IsMatch(candidate, "^[A-Z_]{1,64}$")) code = candidate; }
+                if (text is not null && text.Length <= 1024) { using var error = JsonDocument.Parse(text); var candidate = error.RootElement.GetProperty("code").GetString(); if (candidate is not null && System.Text.RegularExpressions.Regex.IsMatch(candidate, "^[A-Z_]{1,64}$")) code = candidate;
+                    // The owner's own stable code explains a business refusal; it replaces the generic one only for refusals.
+                    if (code is "OWNER_CONFLICT" or "OWNER_INPUT_REJECTED" && error.RootElement.TryGetProperty("ownerCode", out var owner) && owner.ValueKind == JsonValueKind.String && System.Text.RegularExpressions.Regex.IsMatch(owner.GetString()!, "^[A-Z][A-Z_]{2,63}$"))
+                        throw code == "OWNER_CONFLICT" ? ChatErrors.Conflict(owner.GetString()!) : new UnprocessableEntityException(owner.GetString()!); }
                 throw code switch { "RESOURCE_NOT_AVAILABLE" => ChatErrors.Missing(), "SESSION_INVALID" => new UnauthorizedException(code), "PROFILE_INACTIVE" => new ForbiddenException(code), "OWNER_CONFLICT" => ChatErrors.Conflict(code), "OWNER_INPUT_REJECTED" => new UnprocessableEntityException(code), _ => ChatErrors.Dependency(code) };
             }
             if (result.StructuredContent is not JsonElement structured || structured.ValueKind != JsonValueKind.Object || !OutputContracts.Valid(name, structured) || System.Text.Encoding.UTF8.GetByteCount(structured.GetRawText()) > 32768) throw ChatErrors.Dependency("MCP_RESPONSE_INVALID");
