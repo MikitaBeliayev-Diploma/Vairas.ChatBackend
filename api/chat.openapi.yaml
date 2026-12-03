@@ -1041,6 +1041,29 @@ paths:
               - integer
               - string
             format: int32
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: beforeOperationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: outcome
+          in: query
+          schema:
+            type: string
+        - name: tool
+          in: query
+          schema:
+            type: string
+        - name: operationId
+          in: query
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: OK
