@@ -42,7 +42,7 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
         {
             if (invocation.Status == InvocationStatus.Unknown) continue;
             invocation.Status = invocation.Effect == ToolEffect.Write && invocation.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : invocation.Status == InvocationStatus.Executing ? InvocationStatus.Failed : InvocationStatus.Cancelled;
-            invocation.ErrorCode = reason; invocation.FinishedAt = invocation.Status == InvocationStatus.Unknown ? null : Now; invocation.Revision++;
+            invocation.ErrorCode = reason; invocation.FinishedAt = invocation.Status == InvocationStatus.Unknown ? null : After(invocation.StartedAt ?? invocation.CreatedAt); invocation.Revision++;
         }
         foreach (var run in await session.ListAsync<AssistantRun>(r => r.ConversationId == conversation.Id && (r.Status == RunStatus.Queued || r.Status == RunStatus.Running || r.Status == RunStatus.AwaitingConfirmation), ct))
         { run.Status = RunStatus.Cancelled; run.ErrorCode = reason; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++; }
@@ -54,7 +54,7 @@ public sealed partial class ChatService(IChatStore store, IChatOwners owners, IM
         foreach (var run in await session.ListAsync<AssistantRun>(r => r.ConversationId == conversation && (r.Status == RunStatus.Queued || r.Status == RunStatus.Running) && r.DeadlineAt <= Now, ct))
         {
             foreach (var tool in await session.ListAsync<ToolInvocation>(i => i.RunId == run.Id && !ChatRules.TerminalInvocations.Contains(i.Status), ct))
-            { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Write ? InvocationStatus.Cancelled : InvocationStatus.Failed; tool.ErrorCode = "RUN_INTERRUPTED"; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : Now; tool.Revision++; }
+            { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Write ? InvocationStatus.Cancelled : InvocationStatus.Failed; tool.ErrorCode = "RUN_INTERRUPTED"; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++; }
             run.Status = RunStatus.Failed; run.ErrorCode = "RUN_INTERRUPTED"; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++;
         }
         await ExpirePreviews(session, conversation, ct);

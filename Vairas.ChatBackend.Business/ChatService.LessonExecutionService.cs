@@ -87,7 +87,7 @@ public sealed partial class ChatService
         if (tool.Status is not (InvocationStatus.Executing or InvocationStatus.Unknown)) return ExecutionDto(tool);
         if (tool.Status == InvocationStatus.Unknown && receipt.Status == "Unknown") return ExecutionDto(tool);
         tool.Status = receipt.Status switch { "Committed" => InvocationStatus.Succeeded, "Rejected" => InvocationStatus.Rejected, _ => InvocationStatus.Unknown };
-        tool.ErrorCode = receipt.Code; tool.ResultReference = receipt.LessonId?.ToString("D"); tool.ResultSummary = JsonSerializer.Serialize(receipt, LessonActions.Json); tool.FinishedAt = receipt.Status == "Unknown" ? null : Now; tool.Revision++;
+        tool.ErrorCode = receipt.Code; tool.ResultReference = receipt.LessonId?.ToString("D"); tool.ResultSummary = JsonSerializer.Serialize(receipt, LessonActions.Json); tool.FinishedAt = receipt.Status == "Unknown" ? null : After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++;
         await session.CommitAsync(ct); return receipt;
     }
     public async Task<LessonAuthorization> AuthorizeLessonAsync(LessonAuthorizationQuery query, CancellationToken ct)

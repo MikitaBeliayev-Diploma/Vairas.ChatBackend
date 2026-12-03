@@ -186,7 +186,7 @@ public sealed partial class ChatService
             var run = await session.FindAsync<AssistantRun>(r => r.ConversationId == conversation && r.Id == runId, cleanup.Token);
             if (run is null || !ChatRules.Active(run.Status)) return;
             foreach (var tool in await session.ListAsync<ToolInvocation>(t => t.RunId == runId && !ChatRules.TerminalInvocations.Contains(t.Status), cleanup.Token))
-            { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Read ? InvocationStatus.Failed : InvocationStatus.Cancelled; tool.ErrorCode = code; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : Now; tool.Revision++; }
+            { if (tool.Status == InvocationStatus.Unknown) continue; tool.Status = tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing ? InvocationStatus.Unknown : tool.Effect == ToolEffect.Read ? InvocationStatus.Failed : InvocationStatus.Cancelled; tool.ErrorCode = code; tool.FinishedAt = tool.Status == InvocationStatus.Unknown ? null : After(tool.StartedAt ?? tool.CreatedAt); tool.Revision++; }
             run.Status = RunStatus.Failed; run.ErrorCode = code; run.FinishedAt = After(run.StartedAt ?? run.CreatedAt); run.Revision++; await session.CommitAsync(cleanup.Token);
         }
         catch (Exception) { /* A later authenticated access performs deadline-based recovery. */ }

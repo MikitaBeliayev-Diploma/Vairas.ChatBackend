@@ -35,6 +35,37 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         return (w, service, session, await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default));
     }
     [Fact]
+    public async Task Native_guard_keeps_a_refused_preview_and_allows_the_next_one_in_the_same_run()
+    {
+        // R.16 / AC-051: the database triggers accept a refused write attempt stored once as Rejected, do not count it
+        // against the one confirmable preview of a run, and end a preview refused at approval as Rejected.
+        var (w, service, session) = await Start(); var calls = 0;
+        w.Owners.PreviewHook = () => { if (calls++ == 0) throw new ConflictException("RESOURCE_UNAVAILABLE"); };
+        w.Model.Turns.Enqueue(new(null, [new("first", "preview_lesson_booking", w.Booking())]));
+        w.Model.Turns.Enqueue(new(null, [new("second", "preview_lesson_booking", w.Booking())]));
+        w.Model.Turns.Enqueue(new("The first time was taken; I prepared the next free one.", []));
+        var reply = await service.MessageAsync(w.School, session.SessionId, new("Book a lesson"), Guid.NewGuid(), w.Actor, default);
+        Assert.NotNull(reply.PreviewId);
+        string Rows(string where) => $"SELECT count(*) FROM tool_invocation WHERE school_id='{w.School}' AND conversation_id='{session.SessionId}' AND {where}";
+        Assert.Equal(1L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='Rejected' AND error_code='RESOURCE_UNAVAILABLE' AND finished_at IS NOT NULL")));
+        Assert.Equal(1L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='AwaitingConfirmation'")));
+        // The refusal at approval ends the stored attempt with the reason; it is in the school audit.
+        var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        w.Owners.PreviewHook = () => throw new ConflictException("RESOURCE_UNAVAILABLE");
+        var error = await Business.ThrowsBusinessAsync(() => service.ApproveAsync(w.School, preview.PreviewId, new(preview.OperationId, preview.ArgumentsFingerprint, true), preview.OperationId, w.Actor, default));
+        Assert.Equal("RESOURCE_UNAVAILABLE", error.Code);
+        Assert.Equal(2L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='Rejected' AND error_code='RESOURCE_UNAVAILABLE'")));
+        Assert.Equal(0L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='AwaitingConfirmation'")));
+        Assert.Equal(2, (await service.AuditAsync(w.School, 50, w.Actor, default)).Count(x => x.Outcome == "Rejected"));
+        // The guard itself refuses a second confirmable preview in one run, whatever the application does.
+        await using var c = new NpgsqlConnection(pg.Owner); await c.OpenAsync();
+        await using var copy = new NpgsqlCommand($"""
+            INSERT INTO tool_invocation SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'status', 'AwaitingConfirmation',
+                'error_code', null, 'finished_at', null))).* FROM tool_invocation i WHERE i.school_id='{w.School}' AND i.conversation_id='{session.SessionId}' AND i.status='Rejected' LIMIT 1
+            """, c);
+        await Assert.ThrowsAsync<PostgresException>(() => copy.ExecuteNonQueryAsync());
+    }
+    [Fact]
     public async Task Actual_migrations_grants_six_tables_and_restricted_runtime_are_installed()
     {
         Assert.Equal(6L, await ChatPostgres.Scalar<long>(pg.Owner, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name<>'__EFMigrationsHistory'"));

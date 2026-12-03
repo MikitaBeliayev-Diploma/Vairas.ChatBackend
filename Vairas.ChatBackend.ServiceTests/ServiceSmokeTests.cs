@@ -157,7 +157,7 @@ public sealed partial class ServiceSmokeTests
             await using (var db = owners.OwnerDb())
             {
                 var basis = await db.Set<SchoolOperation>().FirstAsync(o => o.SchoolId == school);
-                db.Add(new SchoolMembership { SchoolId = school, MembershipId = targetMembership, UserId = owners.Target.UserId, Role = SchoolRole.Student, Revision = 1, StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1), LastOperationId = basis.OperationId });
+                db.Add(new SchoolMembership { SchoolId = school, MembershipId = targetMembership, UserId = owners.Target.UserId, Role = SchoolRole.Student, Revision = 1, StartedAt = (await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT clock_timestamp() AS \"Value\"").SingleAsync()).AddMinutes(-1), LastOperationId = basis.OperationId });
                 await db.SaveChangesAsync();
             }
             var targetToken = owners.Target.Tokens.AccessToken;

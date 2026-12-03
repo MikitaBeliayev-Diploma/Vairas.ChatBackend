@@ -32,4 +32,24 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
         Assert.Equal(1,dispatcher.Dispatches); Assert.Equal(1,dispatcher.Recoveries);
         Assert.DoesNotContain(await pg.Store.PendingExecutionsAsync(w.Clock.Now,50,default),x=>x.PreviewId==preview.PreviewId);
     }
+    [Fact]
+    public async Task A_clock_that_steps_back_before_execution_still_records_the_outcome()
+    {
+        // R.32: right after a container restart the process clock can be behind the stored preview time. The outcome of
+        // the confirmed action must still be stored (finish time never before start), not fail the request with 500.
+        var w=new TestWorld(); w.Settings.Current.ConfirmedLessonActionsEnabled=true;
+        var dispatcher=new LessonDispatcherFixture();
+        var service=new ChatService(pg.Store,w.Owners,w.Model,w.Settings,w.Clock,dispatcher);
+        var session=await service.CreateAsync(new(w.School,LessonActions.Profile),Guid.NewGuid(),w.Actor,default);
+        w.Model.Turns.Enqueue(new(null,[new("preview","preview_lesson_booking",w.Booking())]));
+        var reply=await service.MessageAsync(w.School,session.SessionId,new("Prepare"),Guid.NewGuid(),w.Actor,default);
+        var preview=await service.PreviewAsync(w.School,reply.PreviewId!.Value,w.Actor,default);
+        dispatcher.Check=async action=>Assert.True((await service.AuthorizeLessonAsync(new(action),default)).Allowed);
+        w.Clock.Now=w.Clock.Now.AddSeconds(-20);
+        Assert.Equal("Committed",(await service.ExecuteAsync(w.School,preview.PreviewId,new(preview.OperationId,preview.ArgumentsFingerprint,true),preview.OperationId,w.Actor,default)).Status);
+        await using var db=ChatPostgres.Context(pg.Owner);
+        await db.Database.OpenConnectionAsync(); await ((Npgsql.NpgsqlConnection)db.Database.GetDbConnection()).ReloadTypesAsync();
+        var stored=await db.Set<ToolInvocation>().SingleAsync(i=>i.Id==preview.PreviewId);
+        Assert.Equal(InvocationStatus.Succeeded,stored.Status); Assert.True(stored.FinishedAt>=stored.StartedAt);
+    }
 }
