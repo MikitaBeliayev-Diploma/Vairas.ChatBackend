@@ -49,6 +49,8 @@ public sealed partial class ServiceSmokeTests
                 foreach(var pair in clients) { c[$"Authentication:WorkloadClients:{pair.Key}:SecretHash"]=c["Authentication:WorkloadClients:school-management:SecretHash"];for(var i=0;i<pair.Value.Length;i++)c[$"Authentication:WorkloadClients:{pair.Key}:Scopes:{i}"]=pair.Value[i]; }
                 c["Authentication:WorkloadClients:chat-backend:AllowTokenExchange"]="true";c["Authentication:WorkloadClients:mcp-server:AllowTokenExchange"]="true";
                 c["Authentication:WorkloadClients:school-management:Scopes:3"]="scheduling.school-gate";
+                // School resolves the names of its people for get_school_resources (internal/v1/users/names).
+                c["Authentication:WorkloadClients:school-management:Scopes:4"]="profiles.names.read";
             };
             owners.ConfigureSchool=c=>
             {
@@ -56,7 +58,7 @@ public sealed partial class ServiceSmokeTests
                 c["Authentication:WorkloadClients:chat-backend:0"]="school.assistant.read";c["Authentication:WorkloadClients:mcp-server:0"]="school.assistant.read";
                 c["Authentication:WorkloadClients:scheduling:2"]="school.scheduling.read";c["Authentication:WorkloadClients:scheduling:3"]="school.coordination.read";
             };
-            owners.ConfigureUsers=s=>s.Configure<Vairas.UserManagement.Configuration.Options.JwtOptions>(o=>{o.WorkloadClients["scheduling"]=["profiles.binding.read"];o.WorkloadClients["vehicle-management"]=["profiles.binding.read","profiles.status.read"];});
+            owners.ConfigureUsers=s=>s.Configure<Vairas.UserManagement.Configuration.Options.JwtOptions>(o=>{o.WorkloadClients["scheduling"]=["profiles.binding.read"];o.WorkloadClients["vehicle-management"]=["profiles.binding.read","profiles.status.read"];o.WorkloadClients["school-management"]=[..o.WorkloadClients.GetValueOrDefault("school-management")??[],"profiles.names.read"];});
             await owners.StartAsync();var root=OwnersFixture.Backend;var school=await owners.SeedSchool();var token=owners.Administrator.Tokens.AccessToken;
             await using var schedule=new SchedulingDatabase(root);await schedule.Start();
             var fixture=new SchedulingFixture();fixture.Clock.Now=DateTimeOffset.UtcNow;
@@ -124,6 +126,17 @@ public sealed partial class ServiceSmokeTests
             {
                 var id=preview.GetProperty("previewId").GetGuid();var operation=preview.GetProperty("operationId").GetGuid();
                 return await Json(client,HttpMethod.Post,$"/api/v1/chat/action-previews/{id}/executions?schoolId={school}",token,new{operationId=operation,argumentsFingerprint=preview.GetProperty("argumentsFingerprint").GetString(),approved=true},expected,operation,"https://localhost:4200");
+            }
+            // Names to identifiers: the delegated read reaches School and Vehicle Management through the Gateway (get_school_resources).
+            model.Turns.Enqueue(new(null,[new("resources","get_school_resources",Vairas.ChatBackend.Business.Wire.Element(new{}))]));
+            await Json(client,HttpMethod.Post,$"/api/v1/chat/sessions/{conversation}/messages?schoolId={school}",token,new{text="Which instructors and vehicles do we have?"});
+            using(var resources=JsonDocument.Parse(model.Prompts.Last().Last().Text!))
+            {
+                var r=resources.RootElement;Assert.That(r.GetProperty("unavailable").GetArrayLength(),Is.EqualTo(0),r.GetRawText());
+                Assert.That(r.GetProperty("branches").EnumerateArray().Select(b=>b.GetProperty("branchId").GetGuid()),Does.Contain(branch));
+                Assert.That(r.GetProperty("people").EnumerateArray().Select(p=>p.GetProperty("teacherId").ValueKind==JsonValueKind.String?p.GetProperty("teacherId").GetGuid():Guid.Empty),Does.Contain(teacher));
+                var car=r.GetProperty("vehicles").EnumerateArray().Single(v=>v.GetProperty("vehicleId").GetGuid()==vehicleId);
+                Assert.That(car.GetProperty("teacherIds").EnumerateArray().Select(t=>t.GetGuid()),Does.Contain(teacher));
             }
             var start=new DateTimeOffset(DateTime.UtcNow.Date.AddDays(2).AddHours(9),TimeSpan.Zero);
             var booking=await Preview("preview_lesson_booking",new{branchId=branch,enrollmentId=enrollment,studentId=student,teacherId=teacher,vehicleId,category="B",startsAt=start,endsAt=start.AddMinutes(45)});

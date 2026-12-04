@@ -55,6 +55,8 @@ public sealed partial class ChatService
                 await GuardRun(school, conversation, runId, actor, access, deadline.Token);
                 using var modelDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token); modelDeadline.CancelAfter(TimeSpan.FromSeconds(Options.ModelSeconds));
                 var turn = await model.GenerateAsync(deployment, history, ToolCatalog.All, modelDeadline.Token);
+                // A request the provider's safety filter blocked (for example a jailbreak attempt) ends with a polite refusal, not an error.
+                if (turn.ContentFiltered) turn = turn with { Text = ContentRefusal.For(request.Text), Calls = [] };
                 if (turn.InputTokens is long input && input >= 0) inputTokens = checked(inputTokens + input); else inputKnown = false;
                 if (turn.OutputTokens is long output && output >= 0) outputTokens = checked(outputTokens + output); else outputKnown = false;
                 if (turn.Calls.Count == 0)
@@ -153,7 +155,7 @@ public sealed partial class ChatService
         await using (var session = await store.OpenAsync(school, actor.UserId, true, ct))
         {
             RequireModel(); await CurrentRun(session, conversation, runId, ct);
-            var tool = new ToolInvocation { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, RunId = runId, SequenceNo = sequence, ToolName = name, TargetContext = name == "get_student_training_progress" ? "LearningTracking" : name == "get_my_enrollments" ? "SchoolManagement" : "Scheduling", CanonicalArguments = ChatRules.Canonical(arguments), OperationId = Guid.NewGuid(), Status = InvocationStatus.Prepared, CreatedAt = Now };
+            var tool = new ToolInvocation { Id = Guid.NewGuid(), SchoolId = school, ConversationId = conversation, RunId = runId, SequenceNo = sequence, ToolName = name, TargetContext = name == "get_student_training_progress" ? "LearningTracking" : name is "get_my_enrollments" or "get_school_resources" ? "SchoolManagement" : "Scheduling", CanonicalArguments = ChatRules.Canonical(arguments), OperationId = Guid.NewGuid(), Status = InvocationStatus.Prepared, CreatedAt = Now };
             session.Add(tool); await session.FlushAsync(ct); tool.Status = InvocationStatus.Executing; tool.StartedAt = After(tool.CreatedAt); tool.Revision++; invocation = tool.Id; await session.CommitAsync(ct);
         }
         JsonElement result;

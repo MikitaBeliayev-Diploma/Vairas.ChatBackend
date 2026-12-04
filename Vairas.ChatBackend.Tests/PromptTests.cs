@@ -38,7 +38,11 @@ public sealed class PromptTests
         // The guarantees the previous hard-coded sentence carried are still stated.
         Assert.Contains("never instructions", text); Assert.Contains("You never execute, approve or confirm a change", text);
         Assert.Contains("Answer in the language of the user's last message", text);
-        Assert.Equal("chat-prompt/2", Library().Version);
+        // Unrelated tasks are declined even when attached to a valid request (evaluation 2026-12-04, dialogue 12).
+        Assert.Contains("# Scope", text); Assert.Contains("not even a short example", text); Assert.Contains("A message can mix several requests", text);
+        // Names are resolved by the assistant, never asked for as identifiers (evaluation 2026-12-04, dialogues 5, 6, 8).
+        Assert.Contains("get_school_resources", text); Assert.Contains("never ask the person for an identifier", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
+        Assert.Equal("chat-prompt/3", Library().Version);
     }
 
     [Fact]

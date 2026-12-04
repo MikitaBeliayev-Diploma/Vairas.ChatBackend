@@ -16,7 +16,9 @@ which enrollments they hold.
      `scope: "school"` first. The school decides who may read which enrollment: if the tool refuses, say that this
      enrollment is not available to the person and do not guess its content.
    - `find_available_lessons` — free slots for a learner, an instructor and a duration. These are provisional and hold
-     nothing.
+     nothing. It needs the branch, instructor and category identifiers: find them with `get_school_resources`.
+   - `get_school_resources` — the school's branches, groups, people and vehicles with their identifiers. People and
+     vehicles are shown to an administrator only; parts the person may not see are listed in `unavailable`.
 2. If the person gave no dates, use the next 7 days and say which range you used.
 3. Answer with the facts from the tool result: date, time, kind of lesson, status. Keep the order of the result.
 4. If the result is empty, say so plainly and name the range you looked at.
