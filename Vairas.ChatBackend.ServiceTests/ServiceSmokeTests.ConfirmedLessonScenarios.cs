@@ -21,8 +21,7 @@ using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
-using Vairas.VehicleManagement.Persistance;
-using VehicleDb = Vairas.VehicleManagement.Persistance.VehicleDbContext;
+using VehicleDb = Vairas.VehicleManagement.Persistence.DataAccess.VehicleDbContext;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.ChatPostgres;
 using ModelFixture = ChatTests::Vairas.ChatBackend.Tests.TestModel;
@@ -112,7 +111,7 @@ public sealed partial class ServiceSmokeTests
             await Json(vehicle,HttpMethod.Put,$"/api/v1/schools/{school}/vehicles/{vehicleId}/teacher-assignments",token,new{expectedRevision=1,teacherIds=new[]{teacher}});
             var activation=await Json(vehicle,HttpMethod.Post,$"/api/v1/vehicles/{vehicleId}/state-change-operations?schoolId={school}",token,new{operationType="Reactivate",expectedVehicleRevision=2,reason="Synthetic initial activation"},HttpStatusCode.Accepted);
             var activationId=activation.GetProperty("operationId").GetGuid();
-            for(var i=0;i<6;i++){using var scope=vehicleFactory.Services.CreateScope();await scope.ServiceProvider.GetRequiredService<Vairas.VehicleManagement.Business.IStateChangeProcessor>().ProcessAsync(new(school,activationId),default);}
+            for(var i=0;i<6;i++){using var scope=vehicleFactory.Services.CreateScope();await scope.ServiceProvider.GetRequiredService<Vairas.VehicleManagement.Business.Interfaces.IStateChangeProcessor>().ProcessAsync(new(school,activationId),default);}
             var currentVehicle=await Json(vehicle,HttpMethod.Get,$"/api/v1/schools/{school}/vehicles/{vehicleId}",token);Assert.That(currentVehicle.GetProperty("status").GetString(),Is.EqualTo("Active"));
 
             var conversation=(await Json(client,HttpMethod.Post,"/api/v1/chat/sessions",token,new{schoolId=school,executionProfile="ConfirmedLessonActionsV1"},HttpStatusCode.Created)).GetProperty("sessionId").GetGuid();
@@ -155,7 +154,7 @@ public sealed partial class ServiceSmokeTests
             Assert.That(await SchedulingDatabase.Scalar(schedule.Owner,"SELECT count(*) FROM outbox_message"),Is.EqualTo(2L));
             // Vehicle's actual gate must reject deactivation while this future booking exists.
             var deactivation=await Json(vehicle,HttpMethod.Post,$"/api/v1/vehicles/{vehicleId}/state-change-operations?schoolId={school}",token,new{operationType="Deactivate",expectedVehicleRevision=currentVehicle.GetProperty("revision").GetInt64(),reason="Synthetic gate check"},HttpStatusCode.Accepted);
-            for(var i=0;i<3;i++){using var scope=vehicleFactory.Services.CreateScope();await scope.ServiceProvider.GetRequiredService<Vairas.VehicleManagement.Business.IStateChangeProcessor>().ProcessAsync(new(school,deactivation.GetProperty("operationId").GetGuid()),default);}
+            for(var i=0;i<3;i++){using var scope=vehicleFactory.Services.CreateScope();await scope.ServiceProvider.GetRequiredService<Vairas.VehicleManagement.Business.Interfaces.IStateChangeProcessor>().ProcessAsync(new(school,deactivation.GetProperty("operationId").GetGuid()),default);}
             Assert.That(await SchedulingDatabase.Scalar(schedule.Owner,"SELECT count(*) FROM gate_command WHERE result_json LIKE '%FUTURE_LESSONS_EXIST%'"),Is.EqualTo(1L));
             TestContext.Out.WriteLine("Real Auth/User/School/Vehicle/Scheduling/Chat/MCP/Gateway pipelines and six PostgreSQL databases; creation, exact replay, move, lost commit acknowledgement recovery and Vehicle gate rejection. Only the language model and legal-rule seed data are synthetic fixtures.");
         }
@@ -193,6 +192,8 @@ public sealed partial class ServiceSmokeTests
         protected override void ConfigureWebHost(IWebHostBuilder b)
         {
             b.UseEnvironment("Testing").UseContentRoot(Path.Combine(root,"Vairas.VehicleManagement","Vairas.VehicleManagement"));
+            // Program reads the connection string before the host is built, so it must be a host setting.
+            b.UseSetting("ConnectionStrings:VehicleManagement",pg.Runtime);
             b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{["ConnectionStrings:VehicleManagement"]=pg.Runtime,["Dependencies:ClientSecret"]=owners.Secret,["Dependencies:SchedulingBaseUrl"]="https://localhost:7300/",["Dependencies:Scope"]="identity.validate profiles.status.read profiles.binding.read school.vehicle-authority.read scheduling.vehicle-gate",["Scheduling:Enabled"]="true",["Workers:Enabled"]="false",["Catalogue:Path"]=Path.Combine(root,"Vairas.VehicleManagement","Vairas.VehicleManagement","catalogue","demo-categories.json"),["Authentication:WorkloadClients:scheduling:0"]="vehicles.eligibility.read"}));
             b.ConfigureServices(s=>{s.AddHttpClient("dependencies").ConfigurePrimaryHttpMessageHandler(()=>routing);foreach(var name in new[]{"User","Workload"})s.Configure<JwtBearerOptions>(name,o=>o.ConfigurationManager=Metadata(owners.Auth));});
         }
@@ -207,7 +208,7 @@ public sealed partial class ServiceSmokeTests
             await OwnersFixture.Sql(admin,$"CREATE ROLE cv_owner LOGIN PASSWORD '{secret}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;CREATE ROLE cv_runtime LOGIN PASSWORD '{secret}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;");
             await OwnersFixture.Sql(admin,"CREATE DATABASE chat_vehicle OWNER cv_owner");
             Owner=new NpgsqlConnectionStringBuilder(admin){Database="chat_vehicle",Username="cv_owner",Password=secret}.ConnectionString;Runtime=new NpgsqlConnectionStringBuilder(Owner){Username="cv_runtime"}.ConnectionString;
-            await using(var db=new VehicleDb(new DbContextOptionsBuilder<VehicleDb>().UseVehicle(Owner).Options)){await db.Database.MigrateAsync();await db.Database.OpenConnectionAsync();await ((NpgsqlConnection)db.Database.GetDbConnection()).ReloadTypesAsync();}
+            await using(var db=new VehicleDb(new DbContextOptionsBuilder<VehicleDb>().UseNpgsql(Owner).Options)){await db.Database.MigrateAsync();}
             await OwnersFixture.Sql(Owner,(await File.ReadAllTextAsync(Path.Combine(root,"Vairas.VehicleManagement","database","runtime-grants.sql"))).Replace("v_vehicle_management_runtime","cv_runtime").Replace("v_vehicle_management_migration","cv_owner"));
         }
         public async ValueTask DisposeAsync(){NpgsqlConnection.ClearAllPools();await container.DisposeAsync();}
