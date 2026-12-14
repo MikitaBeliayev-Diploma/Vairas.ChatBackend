@@ -162,9 +162,9 @@ public sealed partial class ServiceSmokeTests
             }
             var targetToken = owners.Target.Tokens.AccessToken;
             var targetSession = (await Json(client, HttpMethod.Post, "/api/v1/chat/sessions", targetToken, new { schoolId = school }, HttpStatusCode.Created)).GetProperty("sessionId").GetGuid();
-            await OwnersFixture.Sql(owners.UserOwner, $"UPDATE user_profile SET status='inactive',revision=revision+1,updated_at=GREATEST(clock_timestamp(),updated_at) WHERE user_id='{owners.Target.UserId}'");
+            await OwnersFixture.Sql(owners.UserOwner, $"UPDATE user_profile SET status='Inactive',revision=revision+1,updated_at=GREATEST(clock_timestamp(),updated_at) WHERE user_id='{owners.Target.UserId}'");
             await Json(client, HttpMethod.Get, $"/api/v1/chat/sessions/{targetSession}?schoolId={school}", targetToken, expected: HttpStatusCode.Forbidden);
-            await OwnersFixture.Sql(owners.UserOwner, $"UPDATE user_profile SET status='active',revision=revision+1,updated_at=GREATEST(clock_timestamp(),updated_at) WHERE user_id='{owners.Target.UserId}'");
+            await OwnersFixture.Sql(owners.UserOwner, $"UPDATE user_profile SET status='Active',revision=revision+1,updated_at=GREATEST(clock_timestamp(),updated_at) WHERE user_id='{owners.Target.UserId}'");
             await using (var db = owners.OwnerDb())
             {
                 var member = await db.Set<SchoolMembership>().SingleAsync(m => m.MembershipId == targetMembership); member.EndedAt = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT clock_timestamp() AS \"Value\"").SingleAsync(); member.Revision++; await db.SaveChangesAsync();
