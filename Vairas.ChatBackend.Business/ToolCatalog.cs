@@ -11,17 +11,28 @@ public static class ToolCatalog
         type = "object", additionalProperties = false, required,
         properties = fields.ToDictionary(p => p.Name, p => p.Type == "integer" ? (object)new { type = "integer" } : new { type = "string" })
     });
+    /// <summary>
+    /// Said in the description of every tool that takes a date-time. The model writes the clock time of the school and
+    /// <see cref="Normalize"/> turns it into the UTC instant the owning service takes, so the model converts nothing.
+    /// The input schemas stay as they are: they are compared with the schemas of the MCP server.
+    /// </summary>
+    private const string Clock = " Date-times are the school's clock time written as YYYY-MM-DDTHH:MM:SS, without \"Z\" and without an offset; the server converts them.";
     public static readonly IReadOnlyList<ToolDefinition> All = [
         new("get_my_enrollments", "Read enrollments in the selected school: my own by default, or with scope \"school\" those I may see as staff (an administrator all, a teacher those of the assigned groups).", Schema([], ("scope","string")), false),
-        new("get_my_lessons", "Read lessons in a UTC window of at most 31 days: my own by default, or every lesson of the selected school with scope \"school\" (administrators only).", Schema(["from","to"], ("from","string"),("to","string"),("scope","string")), false),
+        new("get_my_lessons", "Read lessons between from and to, a window of at most 31 days: my own by default, or every lesson of the selected school with scope \"school\" (administrators only)." + Clock, Schema(["from","to"], ("from","string"),("to","string"),("scope","string")), false),
         new("get_student_training_progress", "Read owner-authorized training progress. Unknown values remain unknown.", Schema(["enrollmentId"],("enrollmentId","string")), false),
-        new("find_available_lessons", "Read provisional slots. Never holds a reservation.", Schema(["branchId","teacherId","category","from","to","durationMinutes"],("schoolId","string"),("branchId","string"),("teacherId","string"),("category","string"),("from","string"),("to","string"),("durationMinutes","integer"),("enrollmentId","string"),("studentId","string"),("vehicleId","string")), false),
+        new("find_available_lessons", "Read provisional slots between from and to. Never holds a reservation." + Clock, Schema(["branchId","teacherId","category","from","to","durationMinutes"],("schoolId","string"),("branchId","string"),("teacherId","string"),("category","string"),("from","string"),("to","string"),("durationMinutes","integer"),("enrollmentId","string"),("studentId","string"),("vehicleId","string")), false),
         new("get_school_resources", "Read the selected school's branches, groups, people (names with their studentId and teacherId) and vehicles, so names such as an instructor, a learner, a group or a registration number can be turned into the identifiers other tools need. Parts the caller may not see are listed in \"unavailable\".", Schema([]), false),
-        new("preview_lesson_booking", "Prepare an exact advisory booking preview. A practical lesson needs enrollmentId, studentId and vehicleId; a theory lesson needs groupId instead. Only users with the owner's booking permission can use it.", Schema(["branchId","teacherId","category","startsAt","endsAt"],("schoolId","string"),("branchId","string"),("enrollmentId","string"),("studentId","string"),("groupId","string"),("teacherId","string"),("vehicleId","string"),("category","string"),("startsAt","string"),("endsAt","string")), true),
-        new("preview_lesson_rescheduling", "Prepare an exact advisory move preview of a practical lesson (enrollmentId) or a theory lesson (groupId). No lesson is moved.", Schema(["lessonId","expectedVersion","startsAt","endsAt","reason"],("schoolId","string"),("lessonId","string"),("enrollmentId","string"),("groupId","string"),("expectedVersion","integer"),("startsAt","string"),("endsAt","string"),("reason","string")), true)
+        new("preview_lesson_booking", "Prepare an exact advisory booking preview. A practical lesson needs enrollmentId, studentId and vehicleId; a theory lesson needs groupId instead. Only users with the owner's booking permission can use it." + Clock, Schema(["branchId","teacherId","category","startsAt","endsAt"],("schoolId","string"),("branchId","string"),("enrollmentId","string"),("studentId","string"),("groupId","string"),("teacherId","string"),("vehicleId","string"),("category","string"),("startsAt","string"),("endsAt","string")), true),
+        new("preview_lesson_rescheduling", "Prepare an exact advisory move preview of a practical lesson (enrollmentId) or a theory lesson (groupId). No lesson is moved." + Clock, Schema(["lessonId","expectedVersion","startsAt","endsAt","reason"],("schoolId","string"),("lessonId","string"),("enrollmentId","string"),("groupId","string"),("expectedVersion","integer"),("startsAt","string"),("endsAt","string"),("reason","string")), true)
     ];
     public static ToolDefinition Definition(string name) => All.SingleOrDefault(t => t.Name == name) ?? throw ChatErrors.Invalid("TOOL_NOT_ALLOWED");
-    public static JsonElement Normalize(string name, JsonElement value, Guid school)
+    /// <summary>
+    /// Checks the arguments of a tool call and writes them in one exact form: identifiers as lower-case GUIDs, date-times
+    /// as UTC instants. A date-time without "Z" or an offset is the clock time of <paramref name="zone"/>, the school's
+    /// time zone; without a zone it is read as UTC, which is how already normalized arguments are written.
+    /// </summary>
+    public static JsonElement Normalize(string name, JsonElement value, Guid school, TimeZoneInfo? zone = null)
     {
         var definition = Definition(name);
         if (value.ValueKind != JsonValueKind.Object) throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
@@ -46,7 +57,7 @@ public static class ToolCatalog
             }
             if (property.Name is "from" or "to" or "startsAt" or "endsAt")
             {
-                if (!DateTimeOffset.TryParse(property.Value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var time)) throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+                var time = SchoolTime.Instant(zone ?? TimeZoneInfo.Utc, property.Value.GetString()!, exact: property.Name is "startsAt" or "endsAt");
                 normalized[property.Name] = ChatRules.Instant(time).ToString("O", CultureInfo.InvariantCulture);
             }
         }

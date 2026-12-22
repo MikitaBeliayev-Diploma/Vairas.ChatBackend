@@ -10,13 +10,15 @@ namespace Vairas.ChatBackend.Integrations;
 /// <summary>
 /// Loads the system prompt from template files: one base template and one template per scenario
 /// (reading, preparing a change, declining). Placeholders are filled from the limits the server enforces,
-/// so the text can never promise more than the server allows.
+/// so the text can never promise more than the server allows, and from the school's wall clock, so the model
+/// knows which day and which time zone "tomorrow at nine" refers to.
 /// </summary>
 public sealed partial class PromptLibrary : ISystemPrompt
 {
     /// <summary>Order matters: the base rules come first, the scenarios follow.</summary>
     public static readonly string[] Templates = ["system.md", "scenario-read.md", "scenario-change.md", "scenario-refusal.md"];
-    public static readonly string[] Placeholders = ["todayUtc", "maxToolCalls", "previewMinutes", "windowDays"];
+    /// <summary><c>todayUtc</c> is no longer used by the shipped templates; it stays for templates written before chat-prompt/4.</summary>
+    public static readonly string[] Placeholders = ["schoolTimeZone", "schoolWeekday", "schoolNow", "schoolUtcOffset", "todayUtc", "maxToolCalls", "previewMinutes", "windowDays"];
     private const int MaximumBytes = 16 * 1024;
     private readonly string text;
     private readonly IOptionsMonitor<ChatOptions> limits;
@@ -32,8 +34,14 @@ public sealed partial class PromptLibrary : ISystemPrompt
     public string Compose(DateTimeOffset now)
     {
         var chat = limits.CurrentValue;
+        var zone = SchoolTime.Zone(chat.TimeZone); var school = TimeZoneInfo.ConvertTime(now, zone);
         var values = new Dictionary<string, string>
         {
+            ["schoolTimeZone"] = chat.TimeZone,
+            ["schoolWeekday"] = school.ToString("dddd", CultureInfo.InvariantCulture),
+            // To the minute: the text stays the same for the model calls of one run, and it is the form tool arguments take.
+            ["schoolNow"] = school.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
+            ["schoolUtcOffset"] = SchoolTime.Offset(zone, now),
             ["todayUtc"] = now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["maxToolCalls"] = chat.MaxToolCalls.ToString(CultureInfo.InvariantCulture),
             ["previewMinutes"] = Math.Max(1, chat.PreviewSeconds / 60).ToString(CultureInfo.InvariantCulture),
