@@ -47,6 +47,9 @@ public sealed partial class ChatService
         try
         {
             var calls = 0; var toolSequence = 0; var previewCreated = false;
+            // The model reads and writes the clock time of the school. Arguments become UTC instants before anything is
+            // checked, stored or sent to an owner; only the copy of a tool result handed back to the model is rewritten.
+            var zone = SchoolTime.Zone(Options.TimeZone);
             long inputTokens = 0, outputTokens = 0; var inputKnown = true; var outputKnown = true;
             for (var iteration = 0; iteration <= Options.MaxToolCalls; iteration++)
             {
@@ -83,7 +86,7 @@ public sealed partial class ChatService
                     JsonElement arguments; JsonElement result;
                     // A refusal the person can act on is handed back to the model as the tool result, so it can explain the
                     // reason or ask for the missing detail; the run is aborted only when the assistant itself cannot continue.
-                    try { arguments = ToolCatalog.Normalize(call.Name, call.Arguments, school); }
+                    try { arguments = ToolCatalog.Normalize(call.Name, call.Arguments, school, zone); }
                     catch (BusinessException refused) when (Explainable(refused))
                     {
                         // A change asked for with arguments the assistant may not use (another school, a malformed value) is a refused attempt too.
@@ -111,7 +114,7 @@ public sealed partial class ChatService
                         catch (BusinessException refused) when (Explainable(refused)) { history.Add(new("tool", Refusal(refused).GetRawText(), CallId: call.Id)); continue; }
                     }
                     if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768) throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
-                    history.Add(new("tool", result.GetRawText(), CallId: call.Id));
+                    history.Add(new("tool", SchoolTime.ForModel(zone, result).GetRawText(), CallId: call.Id));
                 }
             }
             throw ChatErrors.Invalid("TOOL_LIMIT_EXCEEDED");

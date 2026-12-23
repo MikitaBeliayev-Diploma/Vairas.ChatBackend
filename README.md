@@ -30,7 +30,7 @@ Options are bound and validated at startup (`Configuration/ConfigureOptions.cs`)
 | `ConnectionStrings:Chat` | restricted runtime role (required outside Testing) |
 | `Authentication` | HTTPS `Authority`/`Issuer`; `WorkloadClients` allowlist |
 | `Dependencies` | HTTPS `AuthBaseUrl`, `SchoolBaseUrl`, `BusinessApiBaseUrl`; workload `ClientSecret` |
-| `Chat` | `BrowserOrigins` (exact HTTPS origins), bounded run/model/preview limits, `ConfirmedLessonActionsEnabled`, `EmergencyDisabled` |
+| `Chat` | `BrowserOrigins` (exact HTTPS origins), bounded run/model/preview limits, `ConfirmedLessonActionsEnabled`, `EmergencyDisabled`, `TimeZone` (IANA zone of the school's wall clock, default `Europe/Vilnius`: a time given without a zone is read in it and the assistant answers in it) |
 | `Mcp` | `Enabled`, `Endpoint` |
 | `Model` | disabled by default; enabling requires `AllowSyntheticCloud`, HTTPS `Endpoint`, `Deployment`, `Region` |
 | `Store:DeploymentId` | registered model deployment identity |

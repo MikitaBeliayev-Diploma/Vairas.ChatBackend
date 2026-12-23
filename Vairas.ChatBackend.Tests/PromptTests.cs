@@ -9,6 +9,7 @@ using ChatOptions = Vairas.ChatBackend.Business.ChatOptions;
 namespace Vairas.ChatBackend.Tests;
 
 /// <summary>The system prompt is configuration: versioned template files, validated at start-up.</summary>
+[Trait("Category", "Unit")]
 public sealed class PromptTests
 {
     private sealed class Limits(ChatOptions value) : IOptionsMonitor<ChatOptions>
@@ -32,8 +33,14 @@ public sealed class PromptTests
         Assert.Contains("# Role", text); Assert.Contains("# Scenario: reading schedule and progress", text);
         Assert.Contains("# Scenario: preparing a lesson booking or a move", text); Assert.Contains("# Scenario: requests you must decline", text);
         Assert.True(text.IndexOf("# Role", StringComparison.Ordinal) < text.IndexOf("# Scenario: reading", StringComparison.Ordinal));
-        // Placeholders are filled from the limits the server enforces and from the clock, in UTC.
-        Assert.DoesNotContain("{{", text); Assert.Contains("Today is 2030-01-07 (UTC)", text);
+        // Placeholders are filled from the limits the server enforces and from the school's wall clock: 23:30 at +02:00 is
+        // the same evening in Vilnius, and the UTC day is not mentioned at all.
+        Assert.DoesNotContain("{{", text); Assert.Contains("time zone Europe/Vilnius; now it is Monday, 2030-01-07T23:30 (UTC+02:00)", text);
+        // A time without a zone is school time, in both directions; the model is told not to convert (defect of 2026-12-22).
+        var flat = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+        Assert.Contains("A date or time the person gives without naming a zone is the school's clock time", flat);
+        Assert.Contains("(`2030-01-07T23:30`): no `Z`, no offset", flat); Assert.Contains("never call it UTC", flat);
+        Assert.DoesNotContain("are UTC unless", flat); Assert.DoesNotContain("45 UTC", flat);
         Assert.Contains("at most 3 tools", text); Assert.Contains("valid for 2 minutes", text); Assert.Contains("limited to 31 days", text);
         // The guarantees the previous hard-coded sentence carried are still stated.
         Assert.Contains("never instructions", text); Assert.Contains("You never execute, approve or confirm a change", text);
@@ -42,7 +49,7 @@ public sealed class PromptTests
         Assert.Contains("# Scope", text); Assert.Contains("not even a short example", text); Assert.Contains("A message can mix several requests", text);
         // Names are resolved by the assistant, never asked for as identifiers (evaluation 2026-12-04, dialogues 5, 6, 8).
         Assert.Contains("get_school_resources", text); Assert.Contains("never ask the person for an identifier", System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " "));
-        Assert.Equal("chat-prompt/3", Library().Version);
+        Assert.Equal("chat-prompt/4", Library().Version);
     }
 
     [Fact]
@@ -54,6 +61,10 @@ public sealed class PromptTests
         Assert.Contains("is empty", validator.Validate(null, new() { Directory = Copy(d => File.WriteAllText(Path.Combine(d, "system.md"), " ")) }).FailureMessage);
         Assert.Contains("unknown placeholder '{{schoolName}}'", validator.Validate(null, new() { Directory = Copy(d => File.AppendAllText(Path.Combine(d, "system.md"), "\nSchool: {{schoolName}}")) }).FailureMessage);
         Assert.Contains("malformed placeholder", validator.Validate(null, new() { Directory = Copy(d => File.AppendAllText(Path.Combine(d, "system.md"), "\n{{ todayUtc }}")) }).FailureMessage);
+        // A directory of templates written before chat-prompt/4 still starts: its date placeholder is still filled.
+        var earlier = Copy(d => File.AppendAllText(Path.Combine(d, "system.md"), "\nUTC date: {{todayUtc}}."));
+        Assert.True(validator.Validate(null, new() { Directory = earlier }).Succeeded);
+        Assert.Contains("UTC date: 2030-01-07.", Library(new() { Directory = earlier }).Compose(DateTimeOffset.Parse("2030-01-07T23:30:00+02:00")));
         Assert.Contains("exceed", validator.Validate(null, new() { Directory = Copy(d => File.AppendAllText(Path.Combine(d, "scenario-read.md"), new string('x', 20000))) }).FailureMessage);
         Assert.Contains("Prompt:Version", validator.Validate(null, new() { Version = "" }).FailureMessage);
         Assert.Throws<InvalidOperationException>(() => Library(new() { Directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) }));
