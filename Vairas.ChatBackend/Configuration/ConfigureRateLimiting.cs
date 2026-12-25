@@ -22,7 +22,13 @@ public static class ConfigureRateLimiting
             options.OnRejected = (context, _) =>
             {
                 context.HttpContext.Response.Headers.RetryAfter = "60";
-                return new ValueTask(Problems.WriteAsync(context.HttpContext, 429, "RATE_LIMITED"));
+                return new ValueTask(
+                    context.HttpContext.WriteProblemAsync(
+                        StatusCodes.Status429TooManyRequests,
+                        ApiErrorCodes.RateLimited,
+                        ApiConstants.RequestNotCompletedTitle
+                    )
+                );
             };
         });
         return services;

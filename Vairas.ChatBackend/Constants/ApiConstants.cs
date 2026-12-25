@@ -1,9 +1,21 @@
 namespace Vairas.ChatBackend.Constants;
 
-/// <summary>Names that are part of the HTTP contract: headers, OpenAPI tags and defaults of the query string.</summary>
+/// <summary>Names that are part of the HTTP contract: headers, problem fields, OpenAPI tags and defaults of the query string.</summary>
 public static class ApiConstants
 {
     public const string IdempotencyKeyHeader = "Idempotency-Key";
+    public const string CorrelationIdHeader = "X-Correlation-ID";
+
+    public const string ProblemContentType = "application/problem+json";
+    public const string ProblemType = "about:blank";
+    public const string ProblemCodeField = "code";
+    public const string ProblemCorrelationIdField = "correlationId";
+    public const string ProblemTraceIdField = "traceId";
+
+    /// <summary>The title of a problem that has no reason of its own to name.</summary>
+    public const string RequestNotCompletedTitle = "The chat request could not be completed.";
+
+    public const string HealthPathPrefix = "/health";
 
     public const string ChatTag = "chat";
     public const string InternalTag = "chat-internal";

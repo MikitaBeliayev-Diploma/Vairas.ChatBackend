@@ -22,7 +22,11 @@ public sealed class ConfirmationOriginMiddleware(RequestDelegate next, IOptions<
             var origin = http.Request.Headers.Origin;
             if (origin.Count != 1 || !options.BrowserOrigins.Contains(origin[0], StringComparer.Ordinal))
             {
-                await Problems.WriteAsync(http, 403, "TRUSTED_CONFIRMATION_ORIGIN_REQUIRED");
+                await http.WriteProblemAsync(
+                    StatusCodes.Status403Forbidden,
+                    ApiErrorCodes.TrustedConfirmationOriginRequired,
+                    ApiConstants.RequestNotCompletedTitle
+                );
                 return;
             }
         }

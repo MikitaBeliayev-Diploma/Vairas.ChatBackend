@@ -89,6 +89,93 @@ public sealed class HttpBoundaryTests
         await AssertProblem(response, 401, "AUTHENTICATION_REQUIRED");
     }
 
+    [Theory]
+    [InlineData("foreign-conversation", 404, "NOT_FOUND")]
+    [InlineData("stale-revision", 409, "RESOURCE_CONFLICT")]
+    [InlineData("empty-message", 400, "VALIDATION_FAILED")]
+    [InlineData("model-switched-off", 503, "DEPENDENCY_UNAVAILABLE")]
+    public async Task A_refusal_of_a_service_is_answered_with_the_code_of_its_kind_and_the_reason_as_the_title(
+        string variant,
+        int status,
+        string code
+    )
+    {
+        await using var factory = new ChatFactory();
+        using var client = factory.Client();
+        var school = factory.World.School;
+        var session = await Session(factory, client);
+        var address = $"{Sessions}/{session}";
+        using var request = variant switch
+        {
+            "foreign-conversation" => Command(
+                HttpMethod.Get,
+                $"{address}/messages?schoolId={school}",
+                factory.Token(subject: Guid.NewGuid().ToString())
+            ),
+            "stale-revision" => Command(
+                HttpMethod.Post,
+                $"{address}/archive?schoolId={school}",
+                factory.Token(),
+                "{\"expectedRevision\":41}"
+            ),
+            "empty-message" => Command(
+                HttpMethod.Post,
+                $"{address}/messages?schoolId={school}",
+                factory.Token(),
+                "{\"text\":\"\"}"
+            ),
+            _ => Command(
+                HttpMethod.Post,
+                $"{address}/messages?schoolId={school}",
+                factory.Token(),
+                "{\"text\":\"Hello\"}"
+            ),
+        };
+        if (variant == "model-switched-off")
+        {
+            factory.World.Model.Enabled = false;
+        }
+
+        using var response = await client.SendAsync(request);
+
+        var title = await AssertProblem(response, status, code);
+        var reason = variant switch
+        {
+            "foreign-conversation" => FailureReasons.ResourceNotAvailable,
+            "stale-revision" => FailureReasons.RevisionConflict,
+            "empty-message" => FailureReasons.MessageSizeInvalid,
+            _ => FailureReasons.ModelDisabled,
+        };
+        Assert.Equal(reason.Message, title);
+    }
+
+    private static HttpRequestMessage Command(HttpMethod method, string address, string token, string? body = null)
+    {
+        var request = new HttpRequestMessage(method, address);
+        request.Headers.Authorization = new("Bearer", token);
+        if (body is not null)
+        {
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            request.Content = new StringContent(body, Encoding.UTF8, Json);
+        }
+
+        return request;
+    }
+
+    private static async Task<Guid> Session(ChatFactory factory, HttpClient client)
+    {
+        using var request = Command(
+            HttpMethod.Post,
+            Sessions,
+            factory.Token(),
+            $"{{\"schoolId\":\"{factory.World.School}\"}}"
+        );
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var session = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return session.RootElement.GetProperty("sessionId").GetGuid();
+    }
+
     [Fact]
     public async Task An_accepted_command_is_answered_with_json_and_the_place_of_what_it_created()
     {
@@ -114,7 +201,8 @@ public sealed class HttpBoundaryTests
         );
     }
 
-    private static async Task AssertProblem(HttpResponseMessage response, int status, string code)
+    /// <summary>Checks the problem format and returns the title.</summary>
+    private static async Task<string?> AssertProblem(HttpResponseMessage response, int status, string code)
     {
         var text = await response.Content.ReadAsStringAsync();
         Assert.True((int)response.StatusCode == status, $"Expected {status}, got {(int)response.StatusCode}: {text}");
@@ -124,5 +212,6 @@ public sealed class HttpBoundaryTests
         Assert.Equal(code, problem.RootElement.GetProperty("code").GetString());
         Assert.False(string.IsNullOrWhiteSpace(problem.RootElement.GetProperty("correlationId").GetString()));
         Assert.True(response.Headers.Contains("X-Correlation-ID"));
+        return problem.RootElement.GetProperty("title").GetString();
     }
 }

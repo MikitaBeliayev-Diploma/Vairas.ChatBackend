@@ -24,12 +24,6 @@ public static class ConfigureJsonSerialization
                     formatter.SupportedMediaTypes.Add(MediaTypeNames.Application.Json);
                 }
             })
-            .ConfigureApiBehaviorOptions(options =>
-            {
-                // Every problem response is written in the one format of the service, not in the default of MVC.
-                options.SuppressMapClientErrors = true;
-                options.InvalidModelStateResponseFactory = _ => new InvalidRequestResult();
-            })
             .AddJsonOptions(options => MakeStrict(options.JsonSerializerOptions));
         return services;
     }

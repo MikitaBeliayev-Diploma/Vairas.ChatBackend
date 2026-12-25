@@ -15,6 +15,7 @@ public static class ChatApplication
         builder
             .Services.AddChatOptions(builder.Configuration)
             .AddStrictJsonSerialization()
+            .AddExceptionHandling()
             .AddChatDatabase()
             .AddChatServices()
             .AddOwnerHttpClients()
@@ -26,7 +27,11 @@ public static class ChatApplication
             .AddServiceTelemetry(builder.Configuration);
 
         var app = builder.Build();
-        app.UseMiddleware<Boundary>();
+        app.UseMiddleware<CorrelationMiddleware>();
+        app.UseMiddleware<RequestLogMiddleware>();
+        app.UseExceptionHandler();
+        app.UseProblemStatusCodePages();
+        app.UseMiddleware<TransportSecurityMiddleware>();
         app.UseRouting();
         app.UseAuthentication();
         app.UseRateLimiter();
