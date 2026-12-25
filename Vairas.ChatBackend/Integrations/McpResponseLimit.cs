@@ -1,4 +1,5 @@
 using Vairas.ChatBackend.Domain;
+
 namespace Vairas.ChatBackend.Integrations;
 
 /// <summary>Bound SDK discovery/tool envelopes before JSON deserialization.</summary>
@@ -9,17 +10,44 @@ public sealed class McpResponseLimit : DelegatingHandler
         var response = await base.SendAsync(request, ct);
         try
         {
-            if (response.Content.Headers.ContentLength > 524288) throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
-            await using var stream = await response.Content.ReadAsStreamAsync(ct); using var buffer = new MemoryStream(); var chunk = new byte[8192];
-            for (var length = await stream.ReadAsync(chunk, ct); length != 0; length = await stream.ReadAsync(chunk, ct))
+            if (response.Content.Headers.ContentLength > 524288)
             {
-                if (buffer.Length + length > 524288) throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
+                throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[8192];
+            for (
+                var length = await stream.ReadAsync(chunk, ct);
+                length != 0;
+                length = await stream.ReadAsync(chunk, ct)
+            )
+            {
+                if (buffer.Length + length > 524288)
+                {
+                    throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
+                }
+
                 await buffer.WriteAsync(chunk.AsMemory(0, length), ct);
             }
             var replacement = new ByteArrayContent(buffer.ToArray());
-            foreach (var header in response.Content.Headers) if (header.Key != "Content-Length") replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            response.Content.Dispose(); response.Content = replacement; return response;
+            foreach (var header in response.Content.Headers)
+            {
+                if (header.Key != "Content-Length")
+                {
+                    replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+
+            response.Content.Dispose();
+            response.Content = replacement;
+            return response;
         }
-        catch { response.Dispose(); throw; }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 }

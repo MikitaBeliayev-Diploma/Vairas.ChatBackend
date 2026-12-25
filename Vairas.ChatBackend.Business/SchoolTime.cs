@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Vairas.ChatBackend.Domain;
+
 namespace Vairas.ChatBackend.Business;
 
 /// <summary>
@@ -13,12 +14,22 @@ namespace Vairas.ChatBackend.Business;
 public static partial class SchoolTime
 {
     /// <summary>The forms in which the model may write a clock time of the school: no "Z", no offset.</summary>
-    private static readonly string[] WallClock = ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd"];
+    private static readonly string[] WallClock =
+    [
+        "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd'T'HH:mm",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd",
+    ];
 
     /// <summary>True for an IANA identifier, for example <c>Europe/Vilnius</c>, that this host has rules for.</summary>
-    public static bool Known(string? id) => !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) && zone.HasIanaId;
+    public static bool Known(string? id) =>
+        !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) && zone.HasIanaId;
 
-    public static TimeZoneInfo Zone(string id) => Known(id) ? TimeZoneInfo.FindSystemTimeZoneById(id) : throw ChatErrors.Dependency("SCHOOL_TIME_ZONE_INVALID");
+    public static TimeZoneInfo Zone(string id) =>
+        Known(id) ? TimeZoneInfo.FindSystemTimeZoneById(id) : throw ChatErrors.Dependency("SCHOOL_TIME_ZONE_INVALID");
 
     /// <summary>The UTC offset in force in the zone at <paramref name="instant"/>, written as <c>+02:00</c>.</summary>
     public static string Offset(TimeZoneInfo zone, DateTimeOffset instant)
@@ -48,10 +59,33 @@ public static partial class SchoolTime
     public static DateTimeOffset Instant(TimeZoneInfo zone, string text, bool exact)
     {
         if (!DateTime.TryParseExact(text, WallClock, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
-            return Zoned().IsMatch(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant) ? instant : throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
-        if (exact && zone.IsInvalidTime(local)) throw ChatErrors.Invalid("SCHOOL_TIME_DOES_NOT_EXIST");
-        if (exact && zone.IsAmbiguousTime(local)) throw ChatErrors.Invalid("SCHOOL_TIME_AMBIGUOUS");
-        return new DateTimeOffset(local, zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local) ? zone.BaseUtcOffset : zone.GetUtcOffset(local));
+        {
+            return
+                Zoned().IsMatch(text)
+                && DateTimeOffset.TryParse(
+                    text,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out var instant
+                )
+                ? instant
+                : throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+        }
+
+        if (exact && zone.IsInvalidTime(local))
+        {
+            throw ChatErrors.Invalid("SCHOOL_TIME_DOES_NOT_EXIST");
+        }
+
+        if (exact && zone.IsAmbiguousTime(local))
+        {
+            throw ChatErrors.Invalid("SCHOOL_TIME_AMBIGUOUS");
+        }
+
+        return new DateTimeOffset(
+            local,
+            zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local) ? zone.BaseUtcOffset : zone.GetUtcOffset(local)
+        );
     }
 
     /// <summary>
@@ -69,20 +103,42 @@ public static partial class SchoolTime
     private static void Rewrite(TimeZoneInfo zone, JsonNode? node)
     {
         if (node is JsonObject fields)
+        {
             foreach (var (name, value) in fields.ToArray())
             {
-                if (SchoolClock(zone, value) is string local) fields[name] = local; else Rewrite(zone, value);
+                if (SchoolClock(zone, value) is string local)
+                {
+                    fields[name] = local;
+                }
+                else
+                {
+                    Rewrite(zone, value);
+                }
             }
+        }
         else if (node is JsonArray items)
+        {
             for (var index = 0; index < items.Count; index++)
             {
-                if (SchoolClock(zone, items[index]) is string local) items[index] = local; else Rewrite(zone, items[index]);
+                if (SchoolClock(zone, items[index]) is string local)
+                {
+                    items[index] = local;
+                }
+                else
+                {
+                    Rewrite(zone, items[index]);
+                }
             }
+        }
     }
 
     private static string? SchoolClock(TimeZoneInfo zone, JsonNode? node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) && Zoned().IsMatch(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant)
-            ? Local(zone, instant) : null;
+        node is JsonValue value
+        && value.TryGetValue<string>(out var text)
+        && Zoned().IsMatch(text)
+        && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant)
+            ? Local(zone, instant)
+            : null;
 
     /// <summary>A complete ISO 8601 date-time that says which instant it is: it ends with "Z" or an offset.</summary>
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:?\d{2})\z")]

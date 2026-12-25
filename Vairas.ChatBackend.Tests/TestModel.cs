@@ -14,11 +14,24 @@ public sealed class TestModel : IModelAdapter
     public List<IReadOnlyList<ModelMessage>> Prompts { get; } = [];
     public Queue<ModelTurn> Turns { get; } = new();
     public Func<CancellationToken, Task>? BeforeResponse { get; set; }
-    public async Task<ModelTurn> GenerateAsync(ModelDeployment model, IReadOnlyList<ModelMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken ct)
+
+    public async Task<ModelTurn> GenerateAsync(
+        ModelDeployment model,
+        IReadOnlyList<ModelMessage> messages,
+        IReadOnlyList<ToolDefinition> tools,
+        CancellationToken ct
+    )
     {
-        Calls++; Prompts.Add(messages.ToArray());
-        if (BeforeResponse is not null) await BeforeResponse(ct);
-        return Turns.Count > 0 ? Turns.Dequeue() : new("Synthetic assistant response; no business action executed.", [], 5, 6);
+        Calls++;
+        Prompts.Add(messages.ToArray());
+        if (BeforeResponse is not null)
+        {
+            await BeforeResponse(ct);
+        }
+
+        return Turns.Count > 0
+            ? Turns.Dequeue()
+            : new("Synthetic assistant response; no business action executed.", [], 5, 6);
     }
 }
 
@@ -26,5 +39,6 @@ public sealed class TestModel : IModelAdapter
 public sealed class FixedPrompt : ISystemPrompt
 {
     public string Version => "chat-prompt/test";
+
     public string Compose(DateTimeOffset now) => "Synthetic system prompt.";
 }

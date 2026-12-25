@@ -1,3 +1,7 @@
 namespace Vairas.ChatBackend.Domain;
 
-public enum ToolEffect { Read, Write }
+public enum ToolEffect
+{
+    Read,
+    Write,
+}

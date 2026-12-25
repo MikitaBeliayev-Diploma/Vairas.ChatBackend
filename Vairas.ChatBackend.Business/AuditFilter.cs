@@ -5,4 +5,10 @@ namespace Vairas.ChatBackend.Business;
 /// or the single attempt with a given operation.
 /// </summary>
 /// <param name="BeforeOperationId">With <paramref name="Before"/>: the operation of the last entry shown, so that entries requested at the same instant are not skipped.</param>
-public sealed record AuditFilter(DateTimeOffset? Before = null, string? Outcome = null, string? Tool = null, Guid? OperationId = null, Guid? BeforeOperationId = null);
+public sealed record AuditFilter(
+    DateTimeOffset? Before = null,
+    string? Outcome = null,
+    string? Tool = null,
+    Guid? OperationId = null,
+    Guid? BeforeOperationId = null
+);

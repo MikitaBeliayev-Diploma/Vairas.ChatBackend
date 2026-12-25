@@ -8,7 +8,11 @@ public sealed class PromptOptionsValidator : IValidateOptions<PromptOptions>
 {
     public ValidateOptionsResult Validate(string? name, PromptOptions options)
     {
-        if (string.IsNullOrWhiteSpace(options.Version) || options.Version.Length > 100) return ValidateOptionsResult.Fail("Prompt:Version is required and limited to 100 characters.");
+        if (string.IsNullOrWhiteSpace(options.Version) || options.Version.Length > 100)
+        {
+            return ValidateOptionsResult.Fail("Prompt:Version is required and limited to 100 characters.");
+        }
+
         var problem = PromptLibrary.Problem(options);
         return problem is null ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(problem);
     }

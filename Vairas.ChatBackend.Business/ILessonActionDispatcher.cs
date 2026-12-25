@@ -1,6 +1,7 @@
 using System.Text.Json;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Business.Security.ConfirmedActions;
+using Vairas.ChatBackend.Domain;
+
 namespace Vairas.ChatBackend.Business;
 
 public interface ILessonActionDispatcher

@@ -22,27 +22,76 @@ public sealed class ChatFactory : WebApplicationFactory<Program>
 {
     private readonly RSA rsa = RSA.Create(2048);
     public TestWorld World { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing").UseContentRoot(Path.Combine(ChatPostgres.Root, "Vairas.ChatBackend"));
-        builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["ConnectionStrings:Chat"] = "Host=localhost;Database=unused", ["AllowedHosts"] = "localhost",
-            ["Authentication:WorkloadClients:mcp-fixture:0"] = "confirmations.validate"
-        }));
+        builder.ConfigureAppConfiguration(
+            (_, c) =>
+                c.AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:Chat"] = "Host=localhost;Database=unused",
+                        ["AllowedHosts"] = "localhost",
+                        ["Authentication:WorkloadClients:mcp-fixture:0"] = "confirmations.validate",
+                    }
+                )
+        );
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<IChatStore>(World.Store); services.AddSingleton<IChatOwners>(World.Owners); services.AddSingleton<IModelAdapter>(World.Model); services.AddSingleton<TimeProvider>(World.Clock);
+            services.AddSingleton<IChatStore>(World.Store);
+            services.AddSingleton<IChatOwners>(World.Owners);
+            services.AddSingleton<IModelAdapter>(World.Model);
+            services.AddSingleton<TimeProvider>(World.Clock);
             var key = new RsaSecurityKey(rsa) { KeyId = "fixture" };
-            foreach (var scheme in new[] { "User", "Workload" }) services.Configure<JwtBearerOptions>(scheme, options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(new() { Issuer = "https://localhost:7100", SigningKeys = { key } }));
+            foreach (var scheme in new[] { "User", "Workload" })
+            {
+                services.Configure<JwtBearerOptions>(scheme, options =>
+                    options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(
+                        new() { Issuer = "https://localhost:7100", SigningKeys = { key } }
+                    )
+                );
+            }
         });
     }
-    public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost:7800"), AllowAutoRedirect = false });
-    public string Token(string audience = "vairas-chat", string? subject = null, string? session = null, string? scope = null)
+
+    public HttpClient Client() =>
+        CreateClient(new() { BaseAddress = new("https://localhost:7800"), AllowAutoRedirect = false });
+
+    public string Token(
+        string audience = "vairas-chat",
+        string? subject = null,
+        string? session = null,
+        string? scope = null
+    )
     {
-        var claims = new List<Claim> { new("sub", subject ?? World.Actor.IdentityId.ToString()), new("sid", session ?? World.Actor.SessionId.ToString()) };
-        if (scope is not null) claims.Add(new("scope", scope));
-        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("https://localhost:7100", audience, claims, expires: DateTime.UtcNow.AddMinutes(10), signingCredentials: new(new RsaSecurityKey(rsa) { KeyId = "fixture" }, SecurityAlgorithms.RsaSha256)));
+        var claims = new List<Claim>
+        {
+            new("sub", subject ?? World.Actor.IdentityId.ToString()),
+            new("sid", session ?? World.Actor.SessionId.ToString()),
+        };
+        if (scope is not null)
+        {
+            claims.Add(new("scope", scope));
+        }
+
+        return new JwtSecurityTokenHandler().WriteToken(
+            new JwtSecurityToken(
+                "https://localhost:7100",
+                audience,
+                claims,
+                expires: DateTime.UtcNow.AddMinutes(10),
+                signingCredentials: new(new RsaSecurityKey(rsa) { KeyId = "fixture" }, SecurityAlgorithms.RsaSha256)
+            )
+        );
     }
-    protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing) rsa.Dispose(); }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            rsa.Dispose();
+        }
+    }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Vairas.ChatBackend.Domain;
+
 namespace Vairas.ChatBackend.Business;
 
 public sealed class ChatOptions
@@ -11,8 +12,10 @@ public sealed class ChatOptions
     public int MaxToolCalls { get; set; } = 4;
     public bool EmergencyDisabled { get; set; }
     public bool RecoveryWorkerEnabled { get; set; } = true;
+
     /// <summary>Execution of actions a person confirmed in the assistant (AC-049). On by default; set false to switch the capability off.</summary>
     public bool ConfirmedLessonActionsEnabled { get; set; } = true;
+
     /// <summary>
     /// IANA time zone of the school's wall clock. A time a person gives without naming a zone is read in this zone, and
     /// the assistant answers in it. It is the zone Scheduling applies its rules in (<c>SchedulingRuleEngine.TimeZoneId</c>)

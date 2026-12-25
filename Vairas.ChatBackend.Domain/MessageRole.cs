@@ -1,3 +1,7 @@
 namespace Vairas.ChatBackend.Domain;
 
-public enum MessageRole { User, Assistant }
+public enum MessageRole
+{
+    User,
+    Assistant,
+}

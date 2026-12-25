@@ -12,8 +12,8 @@ public static class ChatApplication
 
         builder.WebHost.AddHardenedKestrel();
         builder.Logging.AddJsonLogging();
-        builder.Services
-            .AddChatOptions(builder.Configuration)
+        builder
+            .Services.AddChatOptions(builder.Configuration)
             .AddStrictJsonSerialization()
             .AddChatDatabase()
             .AddChatServices()

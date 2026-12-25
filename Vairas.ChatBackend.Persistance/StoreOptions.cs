@@ -5,6 +5,10 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Domain;
+
 namespace Vairas.ChatBackend.Persistance;
 
-public sealed class StoreOptions { public Guid DeploymentId { get; set; } }
+public sealed class StoreOptions
+{
+    public Guid DeploymentId { get; set; }
+}
