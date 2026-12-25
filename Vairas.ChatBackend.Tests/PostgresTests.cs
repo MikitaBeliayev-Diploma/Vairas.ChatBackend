@@ -15,7 +15,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
     {
         var w = new TestWorld();
         var service = pg.Service(w);
-        var created = new List<SessionResponse>();
+        var created = new List<SessionDto>();
         for (var i = 0; i < 3; i++)
         {
             created.Add(await service.Conversations.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default));
@@ -64,7 +64,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
     }
 
-    private async Task<(TestWorld W, ChatServices Service, SessionResponse Session)> Start()
+    private async Task<(TestWorld W, ChatServices Service, SessionDto Session)> Start()
     {
         var w = new TestWorld();
         var service = pg.Service(w);
@@ -72,7 +72,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         return (w, service, session);
     }
 
-    private async Task<(TestWorld W, ChatServices Service, SessionResponse Session, PreviewResponse Preview)> Preview()
+    private async Task<(TestWorld W, ChatServices Service, SessionDto Session, PreviewDto Preview)> Preview()
     {
         var (w, service, session) = await Start();
         w.Model.Turns.Enqueue(new(null, [new("preview", "preview_lesson_booking", w.Booking())]));
@@ -346,7 +346,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
     public async Task Native_confirmation_race_has_one_winner_and_DB_forbids_business_dispatch()
     {
         var (w, service, session, preview) = await Preview();
-        var request = new ApprovalRequest(preview.OperationId, preview.ArgumentsFingerprint, true);
+        var request = new ApproveActionCommand(preview.OperationId, preview.ArgumentsFingerprint, true);
         var replies = await Task.WhenAll(
             Enumerable
                 .Range(0, 4)

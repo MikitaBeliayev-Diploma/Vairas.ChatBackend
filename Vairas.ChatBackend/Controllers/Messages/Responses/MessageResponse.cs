@@ -1,4 +1,4 @@
-namespace Vairas.ChatBackend.Business;
+namespace Vairas.ChatBackend.Controllers.Messages.Responses;
 
 /// <summary>One visible history item without hidden model reasoning.</summary>
 public sealed record MessageResponse(

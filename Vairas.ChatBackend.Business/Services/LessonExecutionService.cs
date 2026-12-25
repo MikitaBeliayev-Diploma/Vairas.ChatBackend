@@ -36,13 +36,13 @@ public sealed class LessonExecutionService(
     public async Task<LessonActionReceipt> ExecuteAsync(
         Guid schoolId,
         Guid previewId,
-        ApprovalRequest request,
+        ApproveActionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
     )
     {
-        if (!request.Approved || request.OperationId != operation || operation == Guid.Empty)
+        if (!command.Approved || command.OperationId != operation || operation == Guid.Empty)
         {
             throw new BadRequestException(FailureReasons.ExactApprovalRequired);
         }
@@ -59,7 +59,7 @@ public sealed class LessonExecutionService(
                 || bound.SessionId != actor.SessionId
                 || bound.UserId != actor.UserId
                 || snapshot.OperationId != operation
-                || snapshot.ActionDigest != request.ArgumentsFingerprint
+                || snapshot.ActionDigest != command.ArgumentsFingerprint
             )
             {
                 throw new ConflictException(FailureReasons.ConfirmationMismatch);
@@ -80,7 +80,7 @@ public sealed class LessonExecutionService(
 
         await preparedActions.EnsureUnchangedAsync(schoolId, snapshot, actor, ct);
         (actor, access) = await admission.AdmitAsync(schoolId, actor, ct);
-        var (action, settled) = await StartAsync(schoolId, snapshot, request, actor, access, ct);
+        var (action, settled) = await StartAsync(schoolId, snapshot, command, actor, access, ct);
         if (action is null)
         {
             return settled!;
@@ -196,7 +196,7 @@ public sealed class LessonExecutionService(
     private async Task<(LessonAction? Action, LessonActionReceipt? Settled)> StartAsync(
         Guid schoolId,
         ToolInvocation snapshot,
-        ApprovalRequest request,
+        ApproveActionCommand command,
         ChatActor actor,
         SchoolAccess access,
         CancellationToken ct
@@ -218,7 +218,7 @@ public sealed class LessonExecutionService(
 
         if (
             invocation.Revision != snapshot.Revision
-            || invocation.ActionDigest != request.ArgumentsFingerprint
+            || invocation.ActionDigest != command.ArgumentsFingerprint
             || !settings.Current.ConfirmedLessonActionsEnabled
         )
         {

@@ -32,7 +32,7 @@ public static class ChatApplication
         app.UseRateLimiter();
         app.UseAuthorization();
         app.UseMiddleware<ConfirmationOriginMiddleware>();
-        app.MapChatEndpoints();
+        app.MapControllers();
         app.MapServiceHealthChecks();
         app.MapOpenApiDocument();
         return app;

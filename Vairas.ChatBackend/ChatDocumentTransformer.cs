@@ -29,6 +29,34 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
         ["queryRecordedChatConfirmation"] = "Tell a workload whether one exact preview was confirmed by one identity.",
     };
 
+    /// <summary>The order of the tags in the document; the internal checks come after what a person uses.</summary>
+    private static readonly string[] TagOrder =
+    [
+        ApiConstants.ChatTag,
+        ApiConstants.ServiceTag,
+        ApiConstants.InternalTag,
+    ];
+
+    /// <summary>
+    /// The order of the paths in the document: a conversation from its start to an executed change, then the audit
+    /// of the school and the checks other services make. A path that is not listed here comes after them.
+    /// </summary>
+    private static readonly string[] PathOrder =
+    [
+        "/api/v1/chat/sessions",
+        "/api/v1/chat/sessions/{sessionId}",
+        "/api/v1/chat/sessions/{sessionId}/messages",
+        "/api/v1/chat/sessions/{sessionId}/runs/{runId}",
+        "/api/v1/chat/sessions/{sessionId}/archive",
+        "/api/v1/chat/action-previews/{previewId}",
+        "/api/v1/chat/action-previews/{previewId}/confirmations",
+        "/api/v1/chat/action-previews/{previewId}/executions",
+        "/api/v1/chat/action-previews/{previewId}/execution",
+        "/internal/v1/chat/lesson-authorizations/validate",
+        "/api/v1/schools/{schoolId}/assistant-audit",
+        "/internal/v1/chat/confirmations/validate",
+    ];
+
     public Task TransformAsync(
         OpenApiDocument document,
         OpenApiDocumentTransformerContext context,
@@ -151,6 +179,40 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
             }
         }
 
+        Order(document);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Without this the tags and the paths follow the order in which the controllers were found, which says nothing
+    /// to a reader and changes when a controller is renamed.
+    /// </summary>
+    private static void Order(OpenApiDocument document)
+    {
+        if (document.Tags is not null)
+        {
+            document.Tags = new SortedSet<OpenApiTag>(
+                document.Tags,
+                Comparer<OpenApiTag>.Create(
+                    (left, right) =>
+                        (Position(TagOrder, left.Name), left.Name).CompareTo(
+                            (Position(TagOrder, right.Name), right.Name)
+                        )
+                )
+            );
+        }
+
+        var paths = document.Paths.OrderBy(path => Position(PathOrder, path.Key)).ToList();
+        document.Paths.Clear();
+        foreach (var (route, item) in paths)
+        {
+            document.Paths.Add(route, item);
+        }
+    }
+
+    private static int Position(string[] order, string? name)
+    {
+        var index = Array.IndexOf(order, name);
+        return index < 0 ? order.Length : index;
     }
 }

@@ -8,26 +8,26 @@ public sealed class ActionPreviewService(
     TimeProvider clock
 ) : IActionPreviewService
 {
-    public async Task<PreviewResponse> GetAsync(Guid schoolId, Guid previewId, ChatActor actor, CancellationToken ct)
+    public async Task<PreviewDto> GetAsync(Guid schoolId, Guid previewId, ChatActor actor, CancellationToken ct)
     {
         (actor, var access) = await admission.AdmitAsync(schoolId, actor, ct);
         await using var transaction = await unitOfWork.BeginTransactionAsync(schoolId, actor.UserId, true, ct);
         var invocation = await preparedActions.LoadAsync(transaction, schoolId, previewId, actor, access, ct);
         admission.EnsureFresh(actor, access);
         await transaction.CommitAsync(ct);
-        return PreviewDocuments.ToResponse(invocation);
+        return PreviewDocuments.ToDto(invocation);
     }
 
-    public async Task<ApprovalResponse> ApproveAsync(
+    public async Task<ApprovalDto> ApproveAsync(
         Guid schoolId,
         Guid previewId,
-        ApprovalRequest request,
+        ApproveActionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
     )
     {
-        if (!request.Approved || request.OperationId != operation || operation == Guid.Empty)
+        if (!command.Approved || command.OperationId != operation || operation == Guid.Empty)
         {
             throw new BadRequestException(FailureReasons.ExactApprovalRequired);
         }
@@ -40,7 +40,7 @@ public sealed class ActionPreviewService(
             // The approval must name this operation, this exact document and come from the identity it was shown to.
             if (
                 snapshot.OperationId != operation
-                || snapshot.ActionDigest != request.ArgumentsFingerprint
+                || snapshot.ActionDigest != command.ArgumentsFingerprint
                 || PreviewDocuments.ActorIdentityId(snapshot) != actor.IdentityId
             )
             {
@@ -51,7 +51,7 @@ public sealed class ActionPreviewService(
             if (earlier is not null)
             {
                 await transaction.CommitAsync(ct);
-                return ToResponse(snapshot, earlier);
+                return earlier.ToDto(snapshot);
             }
 
             if (snapshot.Status != InvocationStatus.AwaitingConfirmation)
@@ -70,13 +70,13 @@ public sealed class ActionPreviewService(
         var confirmation = await confirmations.FindAsync(schoolId, previewId, ct);
         if (confirmation is not null)
         {
-            return ToResponse(invocation, confirmation);
+            return confirmation.ToDto(invocation);
         }
 
         if (
             invocation.Status != InvocationStatus.AwaitingConfirmation
             || invocation.Revision != snapshot.Revision
-            || CanonicalJson.Hash(PreviewDocuments.Read(invocation)) != request.ArgumentsFingerprint
+            || CanonicalJson.Hash(PreviewDocuments.Read(invocation)) != command.ArgumentsFingerprint
         )
         {
             throw new ConflictException(FailureReasons.PreviewNotConfirmable);
@@ -96,18 +96,6 @@ public sealed class ActionPreviewService(
         invocation.Confirm();
         admission.EnsureFresh(actor, access);
         await confirming.CommitAsync(ct);
-        return ToResponse(invocation, confirmation);
-    }
-
-    /// <summary>The confirmation has no identifier of its own: an action has at most one, so it is named by the action.</summary>
-    private static ApprovalResponse ToResponse(ToolInvocation invocation, ActionConfirmation confirmation)
-    {
-        return new(
-            invocation.Id,
-            invocation.Id,
-            invocation.OperationId,
-            confirmation.ConfirmedAt,
-            invocation.ExpiresAt!.Value
-        );
+        return confirmation.ToDto(invocation);
     }
 }

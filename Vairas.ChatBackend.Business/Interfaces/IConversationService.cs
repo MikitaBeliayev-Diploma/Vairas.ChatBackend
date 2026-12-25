@@ -3,15 +3,10 @@ namespace Vairas.ChatBackend.Business.Interfaces;
 public interface IConversationService
 {
     /// <summary>Opens a conversation. A repeat of the request with the same idempotency key returns the same one.</summary>
-    Task<SessionResponse> CreateAsync(
-        CreateSessionRequest request,
-        Guid operation,
-        ChatActor actor,
-        CancellationToken ct
-    );
+    Task<SessionDto> CreateAsync(CreateSessionCommand command, Guid operation, ChatActor actor, CancellationToken ct);
 
     /// <summary>The conversations of the caller in the school, newest first, one page at a time.</summary>
-    Task<IReadOnlyList<SessionResponse>> ListAsync(
+    Task<IReadOnlyList<SessionDto>> ListAsync(
         Guid schoolId,
         DateTimeOffset? before,
         int limit,
@@ -20,10 +15,10 @@ public interface IConversationService
         Guid? beforeId = null
     );
 
-    Task<SessionResponse> GetAsync(Guid schoolId, Guid conversationId, ChatActor actor, CancellationToken ct);
+    Task<SessionDto> GetAsync(Guid schoolId, Guid conversationId, ChatActor actor, CancellationToken ct);
 
     /// <summary>The messages of the conversation after the given sequence number, oldest first.</summary>
-    Task<IReadOnlyList<MessageResponse>> HistoryAsync(
+    Task<IReadOnlyList<MessageDto>> HistoryAsync(
         Guid schoolId,
         Guid conversationId,
         long after,
@@ -33,10 +28,10 @@ public interface IConversationService
     );
 
     /// <summary>Closes the conversation for good. Whatever was open in it is cancelled.</summary>
-    Task<SessionResponse> ArchiveAsync(
+    Task<SessionDto> ArchiveAsync(
         Guid schoolId,
         Guid conversationId,
-        ArchiveRequest request,
+        ArchiveSessionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct

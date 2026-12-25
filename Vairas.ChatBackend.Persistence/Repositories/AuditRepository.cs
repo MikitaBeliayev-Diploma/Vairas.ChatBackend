@@ -24,7 +24,7 @@ public sealed class AuditRepository(ChatDbContext db) : IAuditRepository
         FROM chat_pending_executions(@before, @limit)
         """;
 
-    public async Task<IReadOnlyList<AuditEntry>> ListAsync(
+    public async Task<IReadOnlyList<AuditEntryDto>> ListAsync(
         Guid schoolId,
         int limit,
         AuditFilter? filter,
@@ -44,7 +44,7 @@ public sealed class AuditRepository(ChatDbContext db) : IAuditRepository
                 Nullable("operation", NpgsqlDbType.Uuid, filter?.OperationId)
             )
             .ToListAsync(ct);
-        return rows.Select(row => new AuditEntry(
+        return rows.Select(row => new AuditEntryDto(
                 row.OperationId,
                 row.Tool,
                 row.Outcome,
@@ -60,7 +60,7 @@ public sealed class AuditRepository(ChatDbContext db) : IAuditRepository
             .ToArray();
     }
 
-    public async Task<ConfirmationEvidence> FindConfirmationAsync(ConfirmationQuery query, CancellationToken ct)
+    public async Task<ConfirmationEvidenceDto> FindConfirmationAsync(ConfirmationClaim query, CancellationToken ct)
     {
         var rows = await db
             .Database.SqlQueryRaw<ConfirmationRow>(

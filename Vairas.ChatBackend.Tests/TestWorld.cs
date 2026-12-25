@@ -57,8 +57,7 @@ public sealed class TestWorld
         }
     }
 
-    public Task<SessionResponse> Session() =>
-        Service.Conversations.CreateAsync(new(School), Guid.NewGuid(), Actor, default);
+    public Task<SessionDto> Session() => Service.Conversations.CreateAsync(new(School), Guid.NewGuid(), Actor, default);
 
     public JsonElement Booking() =>
         Wire.Element(
@@ -76,7 +75,7 @@ public sealed class TestWorld
             }
         );
 
-    public async Task<(SessionResponse Session, PreviewResponse Preview)> Preview()
+    public async Task<(SessionDto Session, PreviewDto Preview)> Preview()
     {
         var session = await Session();
         Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Booking())]));

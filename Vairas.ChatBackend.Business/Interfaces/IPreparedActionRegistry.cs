@@ -10,7 +10,7 @@ public interface IPreparedActionRegistry
     /// Stores the action the owner agreed to prepare. An earlier action of the conversation that still waits for a
     /// decision is cancelled: only the latest one can be confirmed.
     /// </summary>
-    Task<PreviewResponse> SaveAsync(
+    Task<PreviewDto> SaveAsync(
         RunScope scope,
         int sequence,
         string toolName,

@@ -1,10 +1,10 @@
-namespace Vairas.ChatBackend.Business;
+namespace Vairas.ChatBackend.Business.Dtos;
 
 /// <summary>
 /// School audit metadata without conversation identifiers, text or arguments: who requested the write through which
 /// channel, the fingerprint of the exact request, who confirmed it and when, and the outcome (US-020).
 /// </summary>
-public sealed record AuditEntry(
+public sealed record AuditEntryDto(
     Guid OperationId,
     string Tool,
     string Outcome,

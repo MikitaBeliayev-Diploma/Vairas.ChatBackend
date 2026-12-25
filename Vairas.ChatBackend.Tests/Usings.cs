@@ -1,10 +1,17 @@
 global using Microsoft.Extensions.DependencyInjection;
 global using Vairas.ChatBackend.Business;
+global using Vairas.ChatBackend.Business.Commands;
 global using Vairas.ChatBackend.Business.Constants;
+global using Vairas.ChatBackend.Business.Dtos;
 global using Vairas.ChatBackend.Business.Interfaces;
 global using Vairas.ChatBackend.Business.Models;
 global using Vairas.ChatBackend.Business.Options;
 global using Vairas.ChatBackend.Business.Services;
+global using Vairas.ChatBackend.Controllers.ActionPreviews.Requests;
+global using Vairas.ChatBackend.Controllers.ActionPreviews.Responses;
+global using Vairas.ChatBackend.Controllers.Messages.Responses;
+global using Vairas.ChatBackend.Controllers.Validations.Requests;
+global using Vairas.ChatBackend.Controllers.Validations.Responses;
 global using Vairas.ChatBackend.Domain.Constants;
 global using Vairas.ChatBackend.Domain.Entities;
 global using Vairas.ChatBackend.Domain.Exceptions;

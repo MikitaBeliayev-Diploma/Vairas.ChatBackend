@@ -10,45 +10,45 @@ public sealed class ConversationService(
     TimeProvider clock
 ) : IConversationService
 {
-    public async Task<SessionResponse> CreateAsync(
-        CreateSessionRequest request,
+    public async Task<SessionDto> CreateAsync(
+        CreateSessionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
     )
     {
         InputRules.RequireId(operation);
-        if (request.ExecutionProfile is not (ExecutionProfiles.PreviewOnly or ExecutionProfiles.ConfirmedLessonActions))
+        if (command.ExecutionProfile is not (ExecutionProfiles.PreviewOnly or ExecutionProfiles.ConfirmedLessonActions))
         {
             throw new BadRequestException(FailureReasons.ExecutionProfileInvalid);
         }
 
         if (
-            request.ExecutionProfile == ExecutionProfiles.ConfirmedLessonActions
+            command.ExecutionProfile == ExecutionProfiles.ConfirmedLessonActions
             && !settings.Current.ConfirmedLessonActionsEnabled
         )
         {
             throw new ServiceUnavailableException(FailureReasons.LessonActionsDisabled);
         }
 
-        (actor, var access) = await admission.AdmitAsync(request.SchoolId, actor, ct);
+        (actor, var access) = await admission.AdmitAsync(command.SchoolId, actor, ct);
         if (!access.Allowed)
         {
             throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
-        var schoolId = request.SchoolId;
+        var schoolId = command.SchoolId;
         await using var transaction = await unitOfWork.BeginTransactionAsync(schoolId, actor.UserId, true, ct);
         admission.EnsureFresh(actor, access);
         var existing = await conversations.FindByCreationRequestAsync(schoolId, actor.UserId, operation, ct);
         if (existing is not null)
         {
-            if (existing.ExecutionProfile != request.ExecutionProfile)
+            if (existing.ExecutionProfile != command.ExecutionProfile)
             {
                 throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
 
-            return ToResponse(await lifecycle.LoadAsync(transaction, schoolId, existing.Id, actor, access, ct));
+            return (await lifecycle.LoadAsync(transaction, schoolId, existing.Id, actor, access, ct)).ToDto();
         }
 
         var conversation = new Conversation
@@ -58,15 +58,15 @@ public sealed class ConversationService(
             OwnerUserId = actor.UserId,
             CreationRequestId = operation,
             AccessStamp = access.AccessStamp,
-            ExecutionProfile = request.ExecutionProfile,
+            ExecutionProfile = command.ExecutionProfile,
             CreatedAt = StoredTime.Now(clock),
         };
         conversations.Add(conversation);
         await transaction.CommitAsync(ct);
-        return ToResponse(conversation);
+        return conversation.ToDto();
     }
 
-    public async Task<IReadOnlyList<SessionResponse>> ListAsync(
+    public async Task<IReadOnlyList<SessionDto>> ListAsync(
         Guid schoolId,
         DateTimeOffset? before,
         int limit,
@@ -98,22 +98,17 @@ public sealed class ConversationService(
             limit,
             ct
         );
-        return page.Select(ToResponse).ToArray();
+        return page.Select(conversation => conversation.ToDto()).ToArray();
     }
 
-    public async Task<SessionResponse> GetAsync(
-        Guid schoolId,
-        Guid conversationId,
-        ChatActor actor,
-        CancellationToken ct
-    )
+    public async Task<SessionDto> GetAsync(Guid schoolId, Guid conversationId, ChatActor actor, CancellationToken ct)
     {
         (actor, var access) = await admission.AdmitAsync(schoolId, actor, ct);
         await using var transaction = await unitOfWork.BeginTransactionAsync(schoolId, actor.UserId, true, ct);
-        return ToResponse(await lifecycle.LoadAsync(transaction, schoolId, conversationId, actor, access, ct));
+        return (await lifecycle.LoadAsync(transaction, schoolId, conversationId, actor, access, ct)).ToDto();
     }
 
-    public async Task<IReadOnlyList<MessageResponse>> HistoryAsync(
+    public async Task<IReadOnlyList<MessageDto>> HistoryAsync(
         Guid schoolId,
         Guid conversationId,
         long after,
@@ -131,14 +126,13 @@ public sealed class ConversationService(
         await using var transaction = await unitOfWork.BeginTransactionAsync(schoolId, actor.UserId, true, ct);
         await lifecycle.LoadAsync(transaction, schoolId, conversationId, actor, access, ct);
         var page = await messages.ListAfterAsync(schoolId, conversationId, after, limit, ct);
-        return page.Select(m => new MessageResponse(m.Id, m.SequenceNo, m.Role.ToString(), m.Content, m.CreatedAt))
-            .ToArray();
+        return page.Select(message => message.ToDto()).ToArray();
     }
 
-    public async Task<SessionResponse> ArchiveAsync(
+    public async Task<SessionDto> ArchiveAsync(
         Guid schoolId,
         Guid conversationId,
-        ArchiveRequest request,
+        ArchiveSessionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
@@ -151,15 +145,15 @@ public sealed class ConversationService(
         if (!conversation.IsOpen)
         {
             // A repeat of the request that archived the conversation gets the same answer; any other request is refused.
-            if (!conversation.WasArchivedBy(operation, request.ExpectedRevision))
+            if (!conversation.WasArchivedBy(operation, command.ExpectedRevision))
             {
                 throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
 
-            return ToResponse(conversation);
+            return conversation.ToDto();
         }
 
-        if (conversation.Revision != request.ExpectedRevision)
+        if (conversation.Revision != command.ExpectedRevision)
         {
             throw new ConflictException(FailureReasons.RevisionConflict);
         }
@@ -170,21 +164,9 @@ public sealed class ConversationService(
         }
 
         await lifecycle.CloseAsync(transaction, conversation, FailureReasons.ConversationArchived.Code, ct);
-        conversation.RememberArchiveRequest(operation, request.ExpectedRevision);
+        conversation.RememberArchiveRequest(operation, command.ExpectedRevision);
         admission.EnsureFresh(actor, access);
         await transaction.CommitAsync(ct);
-        return ToResponse(conversation);
-    }
-
-    private static SessionResponse ToResponse(Conversation conversation)
-    {
-        return new(
-            conversation.Id,
-            conversation.SchoolId,
-            conversation.Status.ToString(),
-            conversation.Revision,
-            conversation.CreatedAt,
-            conversation.ExecutionProfile
-        );
+        return conversation.ToDto();
     }
 }

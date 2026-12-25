@@ -1,11 +1,11 @@
-namespace Vairas.ChatBackend.Business;
+namespace Vairas.ChatBackend.Business.Dtos;
 
 /// <summary>Private conversation metadata.</summary>
-public sealed record SessionResponse(
+public sealed record SessionDto(
     Guid SessionId,
     Guid SchoolId,
     string Status,
     long Revision,
     DateTimeOffset CreatedAt,
-    string ExecutionProfile = "PreviewOnlyV1"
+    string ExecutionProfile = ExecutionProfiles.PreviewOnly
 );

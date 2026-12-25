@@ -13,7 +13,7 @@ public sealed class PreparedActionRegistry(
 {
     private DateTimeOffset Now => StoredTime.Now(clock);
 
-    public async Task<PreviewResponse> SaveAsync(
+    public async Task<PreviewDto> SaveAsync(
         RunScope scope,
         int sequence,
         string toolName,
@@ -78,7 +78,7 @@ public sealed class PreparedActionRegistry(
         invocations.Add(invocation);
         admission.EnsureFresh(actor, access);
         await transaction.CommitAsync(ct);
-        return PreviewDocuments.ToResponse(invocation);
+        return PreviewDocuments.ToDto(invocation);
     }
 
     public async Task SaveRefusedAsync(

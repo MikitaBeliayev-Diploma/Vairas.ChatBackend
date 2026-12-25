@@ -153,7 +153,7 @@ public static class PreviewDocuments
         return action;
     }
 
-    public static PreviewResponse ToResponse(ToolInvocation invocation)
+    public static PreviewDto ToDto(ToolInvocation invocation)
     {
         var saved = Read(invocation);
         return new(

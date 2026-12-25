@@ -6,21 +6,15 @@ public interface IMessageService
     /// Stores the message and answers it. A repeat of the request with the same idempotency key returns the stored
     /// answer and never asks the model again, also when the first attempt failed.
     /// </summary>
-    Task<ChatReply> SendAsync(
+    Task<ChatReplyDto> SendAsync(
         Guid schoolId,
         Guid conversationId,
-        SendMessageRequest request,
+        SendMessageCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
     );
 
     /// <summary>The state of the run that answers a message.</summary>
-    Task<RunResponse> GetRunAsync(
-        Guid schoolId,
-        Guid conversationId,
-        Guid runId,
-        ChatActor actor,
-        CancellationToken ct
-    );
+    Task<RunDto> GetRunAsync(Guid schoolId, Guid conversationId, Guid runId, ChatActor actor, CancellationToken ct);
 }

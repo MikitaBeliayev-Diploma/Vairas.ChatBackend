@@ -13,7 +13,7 @@ public interface ILessonExecutionService
     Task<LessonActionReceipt> ExecuteAsync(
         Guid schoolId,
         Guid previewId,
-        ApprovalRequest request,
+        ApproveActionCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct

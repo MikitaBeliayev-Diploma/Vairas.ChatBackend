@@ -63,7 +63,7 @@ public sealed class BusinessTests
         var session = await w.Service.Conversations.CreateAsync(new(w.School), key, w.Actor, default);
         Assert.Equal(session, await w.Service.Conversations.CreateAsync(new(w.School), key, w.Actor, default));
         var messageKey = Guid.NewGuid();
-        var request = new SendMessageRequest("Hello");
+        var request = new SendMessageCommand("Hello");
         var reply = await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
@@ -90,7 +90,7 @@ public sealed class BusinessTests
         var w = new TestWorld();
         var (session, preview) = await w.Preview();
         Assert.Equal(RunStatus.Completed, w.Database.Rows<AssistantRun>().Single().Status);
-        var body = new ApprovalRequest(preview.OperationId, preview.ArgumentsFingerprint, true);
+        var body = new ApproveActionCommand(preview.OperationId, preview.ArgumentsFingerprint, true);
         var approval = await w.Service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
@@ -113,7 +113,7 @@ public sealed class BusinessTests
         );
         Assert.Single(w.Database.Rows<ActionConfirmation>());
         Assert.Equal(InvocationStatus.Confirmed, w.Database.Rows<ToolInvocation>().Single().Status);
-        var query = new ConfirmationQuery(
+        var query = new ConfirmationClaim(
             w.School,
             session.SessionId,
             preview.PreviewId,
@@ -151,7 +151,7 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var (_, preview) = await w.Preview();
-        var body = new ApprovalRequest(preview.OperationId, preview.ArgumentsFingerprint, true);
+        var body = new ApproveActionCommand(preview.OperationId, preview.ArgumentsFingerprint, true);
         var actor = w.Actor;
         switch (variant)
         {
@@ -185,7 +185,7 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var (_, preview) = await w.Preview();
-        var request = new ApprovalRequest(preview.OperationId, preview.ArgumentsFingerprint, true);
+        var request = new ApproveActionCommand(preview.OperationId, preview.ArgumentsFingerprint, true);
         var results = await Task.WhenAll(
             Enumerable
                 .Range(0, 4)

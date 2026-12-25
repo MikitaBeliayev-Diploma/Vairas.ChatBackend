@@ -11,7 +11,7 @@ public sealed class LessonExecutionTests
         TestWorld World,
         ChatServices Service,
         LessonDispatcherFixture Dispatcher,
-        PreviewResponse Preview
+        PreviewDto Preview
     )> Prepare(string kind = "Booking")
     {
         var w = new TestWorld();
@@ -64,7 +64,7 @@ public sealed class LessonExecutionTests
     public async Task Exact_human_action_dispatches_once_and_replays_owner_receipt(string kind)
     {
         var (w, s, d, p) = await Prepare(kind);
-        var approval = new ApprovalRequest(p.OperationId, p.ArgumentsFingerprint, true);
+        var approval = new ApproveActionCommand(p.OperationId, p.ArgumentsFingerprint, true);
         var results = await Task.WhenAll(
             Enumerable
                 .Range(0, 4)
@@ -100,7 +100,7 @@ public sealed class LessonExecutionTests
     {
         var (w, s, d, p) = await Prepare();
         var actor = w.Actor;
-        var approval = new ApprovalRequest(p.OperationId, p.ArgumentsFingerprint, true);
+        var approval = new ApproveActionCommand(p.OperationId, p.ArgumentsFingerprint, true);
         switch (variant)
         {
             case "digest":
@@ -139,7 +139,7 @@ public sealed class LessonExecutionTests
         var (w, s, d, p) = await Prepare();
         d.LoseResponse = committed;
         d.ThrowBeforeCommit = !committed;
-        var approval = new ApprovalRequest(p.OperationId, p.ArgumentsFingerprint, true);
+        var approval = new ApproveActionCommand(p.OperationId, p.ArgumentsFingerprint, true);
         Assert.Equal(
             "Unknown",
             (await s.Executions.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default)).Status

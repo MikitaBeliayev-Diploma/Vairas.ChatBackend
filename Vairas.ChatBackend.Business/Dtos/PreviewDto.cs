@@ -1,7 +1,7 @@
-namespace Vairas.ChatBackend.Business;
+namespace Vairas.ChatBackend.Business.Dtos;
 
 /// <summary>Exact saved advisory preview; not an execution permit.</summary>
-public sealed record PreviewResponse(
+public sealed record PreviewDto(
     Guid PreviewId,
     Guid OperationId,
     string Kind,

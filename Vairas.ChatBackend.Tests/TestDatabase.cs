@@ -499,8 +499,8 @@ public sealed class TestDatabase
                     AuditPage(schoolId, limit, filter)
             );
         Audit
-            .Setup(r => r.FindConfirmationAsync(It.IsAny<ConfirmationQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ConfirmationQuery query, CancellationToken _) => Evidence(query));
+            .Setup(r => r.FindConfirmationAsync(It.IsAny<ConfirmationClaim>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ConfirmationClaim query, CancellationToken _) => Evidence(query));
         Audit
             .Setup(r =>
                 r.ListPendingExecutionsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<int>(), It.IsAny<CancellationToken>())
@@ -522,7 +522,7 @@ public sealed class TestDatabase
             );
     }
 
-    private IReadOnlyList<AuditEntry> AuditPage(Guid schoolId, int limit, AuditFilter? filter)
+    private IReadOnlyList<AuditEntryDto> AuditPage(Guid schoolId, int limit, AuditFilter? filter)
     {
         return Rows<ToolInvocation>()
             .Where(i =>
@@ -550,7 +550,7 @@ public sealed class TestDatabase
                 var owner = Rows<Conversation>()
                     .Single(c => c.SchoolId == i.SchoolId && c.Id == i.ConversationId)
                     .OwnerUserId;
-                return new AuditEntry(
+                return new AuditEntryDto(
                     i.OperationId,
                     i.ToolName,
                     i.Status.ToString(),
@@ -567,7 +567,7 @@ public sealed class TestDatabase
             .ToArray();
     }
 
-    private ConfirmationEvidence Evidence(ConfirmationQuery query)
+    private ConfirmationEvidenceDto Evidence(ConfirmationClaim query)
     {
         var invocation = Rows<ToolInvocation>()
             .SingleOrDefault(i =>
@@ -584,7 +584,7 @@ public sealed class TestDatabase
             );
         var identity = invocation is null ? Guid.Empty : PreviewDocuments.ActorIdentityId(invocation);
         return invocation is not null && confirmation is not null && identity == query.IdentityId
-            ? new ConfirmationEvidence(true, false, confirmation.ConfirmedAt, invocation.ExpiresAt)
+            ? new ConfirmationEvidenceDto(true, false, confirmation.ConfirmedAt, invocation.ExpiresAt)
             : new(false);
     }
 }

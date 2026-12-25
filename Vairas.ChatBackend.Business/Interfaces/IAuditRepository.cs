@@ -7,10 +7,10 @@ namespace Vairas.ChatBackend.Business.Interfaces;
 public interface IAuditRepository
 {
     /// <summary>One page of the audit of a school: who asked for which action, who confirmed it and how it ended.</summary>
-    Task<IReadOnlyList<AuditEntry>> ListAsync(Guid schoolId, int limit, AuditFilter? filter, CancellationToken ct);
+    Task<IReadOnlyList<AuditEntryDto>> ListAsync(Guid schoolId, int limit, AuditFilter? filter, CancellationToken ct);
 
     /// <summary>Whether a person confirmed exactly the action the query describes.</summary>
-    Task<ConfirmationEvidence> FindConfirmationAsync(ConfirmationQuery query, CancellationToken ct);
+    Task<ConfirmationEvidenceDto> FindConfirmationAsync(ConfirmationClaim query, CancellationToken ct);
 
     /// <summary>
     /// Actions sent to their owner whose outcome is not stored: those of unknown outcome and those started before

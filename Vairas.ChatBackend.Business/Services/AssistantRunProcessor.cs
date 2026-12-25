@@ -21,7 +21,7 @@ public sealed class AssistantRunProcessor(
 
     private DateTimeOffset Now => StoredTime.Now(clock);
 
-    public async Task<ChatReply> ProcessAsync(AssistantRunWork work, ChatActor actor, CancellationToken ct)
+    public async Task<ChatReplyDto> ProcessAsync(AssistantRunWork work, ChatActor actor, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(Options.RunSeconds));
@@ -52,7 +52,7 @@ public sealed class AssistantRunProcessor(
         }
     }
 
-    public async Task<ChatReply> ReadReplyAsync(
+    public async Task<ChatReplyDto> ReadReplyAsync(
         Guid schoolId,
         Guid conversationId,
         AssistantRun run,
@@ -82,7 +82,7 @@ public sealed class AssistantRunProcessor(
     /// The model is called until it answers with text. Every call may ask for tools; their results are appended to
     /// the conversation the model sees and the model is called again, a limited number of times.
     /// </summary>
-    private async Task<ChatReply> AnswerAsync(
+    private async Task<ChatReplyDto> AnswerAsync(
         AssistantRunWork work,
         AssistantRunProgress progress,
         CancellationToken ct
@@ -271,7 +271,7 @@ public sealed class AssistantRunProcessor(
     /// Stores the answer and completes the run. Everything is checked once more first: the model call took time, and
     /// an answer must not be saved for a person who lost access or for a run that was closed meanwhile.
     /// </summary>
-    private async Task<ChatReply> CompleteAsync(
+    private async Task<ChatReplyDto> CompleteAsync(
         AssistantRunWork work,
         AssistantRunProgress progress,
         string? text,

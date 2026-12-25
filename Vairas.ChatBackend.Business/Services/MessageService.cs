@@ -16,18 +16,18 @@ public sealed class MessageService(
 {
     private DateTimeOffset Now => StoredTime.Now(clock);
 
-    public async Task<ChatReply> SendAsync(
+    public async Task<ChatReplyDto> SendAsync(
         Guid schoolId,
         Guid conversationId,
-        SendMessageRequest request,
+        SendMessageCommand command,
         Guid operation,
         ChatActor actor,
         CancellationToken ct
     )
     {
         InputRules.RequireId(operation);
-        InputRules.RequireMessageText(request.Text);
-        if (request.SchoolId is Guid specified && specified != schoolId)
+        InputRules.RequireMessageText(command.Text);
+        if (command.SchoolId is Guid specified && specified != schoolId)
         {
             throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
@@ -46,7 +46,7 @@ public sealed class MessageService(
             var repeated = await messages.FindByClientRequestAsync(schoolId, conversationId, operation, ct);
             if (repeated is not null)
             {
-                var replay = await ReplayAsync(repeated, request, ct);
+                var replay = await ReplayAsync(repeated, command, ct);
                 await transaction.CommitAsync(ct);
                 return replay;
             }
@@ -60,7 +60,7 @@ public sealed class MessageService(
             var deployment = await deployments.FindEnabledAsync(ct)
                 ?? throw new ServiceUnavailableException(FailureReasons.ModelNotConfigured);
             var history = await RecallAsync(schoolId, conversationId, ct);
-            history.Add(new(ModelRoles.User, request.Text));
+            history.Add(new(ModelRoles.User, command.Text));
             var latest = await messages.FindLatestAsync(schoolId, conversationId, ct);
             var message = new ChatMessage
             {
@@ -69,7 +69,7 @@ public sealed class MessageService(
                 ConversationId = conversationId,
                 SequenceNo = (latest?.SequenceNo ?? 0) + 1,
                 Role = MessageRole.User,
-                Content = request.Text,
+                Content = command.Text,
                 ClientRequestId = operation,
                 CreatedAt = Now,
             };
@@ -92,14 +92,14 @@ public sealed class MessageService(
             run.Start(Now);
             admission.EnsureFresh(actor, access);
             await transaction.CommitAsync(ct);
-            work = new(new(schoolId, conversationId, run.Id), deployment, history, request.Text);
+            work = new(new(schoolId, conversationId, run.Id), deployment, history, command.Text);
         }
 
         // The model and the owners are called outside any transaction: none of them is kept waiting for a lock.
         return await processor.ProcessAsync(work, actor, ct);
     }
 
-    public async Task<RunResponse> GetRunAsync(
+    public async Task<RunDto> GetRunAsync(
         Guid schoolId,
         Guid conversationId,
         Guid runId,
@@ -114,13 +114,13 @@ public sealed class MessageService(
         var run = await runs.FindAsync(schoolId, conversationId, runId, ct)
             ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         await transaction.CommitAsync(ct);
-        return new(run.Id, run.Status.ToString(), run.ErrorCode, run.ResponseMessageId);
+        return run.ToDto();
     }
 
     /// <summary>The answer to a message that was stored before under the same idempotency key.</summary>
-    private async Task<ChatReply> ReplayAsync(ChatMessage stored, SendMessageRequest request, CancellationToken ct)
+    private async Task<ChatReplyDto> ReplayAsync(ChatMessage stored, SendMessageCommand command, CancellationToken ct)
     {
-        if (stored.Content != request.Text)
+        if (stored.Content != command.Text)
         {
             throw new ConflictException(FailureReasons.IdempotencyKeyReused);
         }

@@ -2,7 +2,7 @@ namespace Vairas.ChatBackend.Business.Services;
 
 public sealed class AuditService(IAuditRepository audit, IChatAdmission admission) : IAuditService
 {
-    public async Task<IReadOnlyList<AuditEntry>> ListAsync(
+    public async Task<IReadOnlyList<AuditEntryDto>> ListAsync(
         Guid schoolId,
         int limit,
         ChatActor actor,
@@ -36,7 +36,7 @@ public sealed class AuditService(IAuditRepository audit, IChatAdmission admissio
         return await audit.ListAsync(schoolId, limit, filter, ct);
     }
 
-    public Task<ConfirmationEvidence> FindConfirmationAsync(ConfirmationQuery query, CancellationToken ct)
+    public Task<ConfirmationEvidenceDto> FindConfirmationAsync(ConfirmationClaim query, CancellationToken ct)
     {
         InputRules.RequireId(query.SchoolId);
         InputRules.RequireId(query.SessionId);

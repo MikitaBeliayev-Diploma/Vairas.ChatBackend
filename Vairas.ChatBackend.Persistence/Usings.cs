@@ -13,6 +13,7 @@ global using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 global using Npgsql.NameTranslation;
 global using NpgsqlTypes;
 global using Vairas.ChatBackend.Business;
+global using Vairas.ChatBackend.Business.Dtos;
 global using Vairas.ChatBackend.Business.Interfaces;
 global using Vairas.ChatBackend.Business.Models;
 global using Vairas.ChatBackend.Business.Services;

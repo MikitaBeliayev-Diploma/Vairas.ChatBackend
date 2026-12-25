@@ -1,7 +1,7 @@
-namespace Vairas.ChatBackend.Business;
+namespace Vairas.ChatBackend.Business.Dtos;
 
 /// <summary>Consent evidence does not grant business dispatch.</summary>
-public sealed record ConfirmationEvidence(
+public sealed record ConfirmationEvidenceDto(
     bool Confirmed,
     bool ExecutionAllowed = false,
     DateTimeOffset? ConfirmedAt = null,
