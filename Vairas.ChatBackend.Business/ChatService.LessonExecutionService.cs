@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Vairas.ChatBackend.Domain;
-using Vairas.ConfirmedActions;
+using Vairas.ChatBackend.Business.Security.ConfirmedActions;
 namespace Vairas.ChatBackend.Business;
 
 public sealed partial class ChatService

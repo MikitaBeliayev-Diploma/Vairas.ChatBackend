@@ -3,7 +3,7 @@ using System.Text.Json;
 using ModelContextProtocol.Client;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Domain;
-using Vairas.ConfirmedActions;
+using Vairas.ChatBackend.Business.Security.ConfirmedActions;
 using Vairas.ChatBackend.Configuration.Options;
 namespace Vairas.ChatBackend.Integrations;
 

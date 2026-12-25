@@ -49,13 +49,13 @@ public sealed partial class ChatService
         await session.FlushAsync(ct);
         var id = Guid.NewGuid(); var operation = Guid.NewGuid(); var expires = Now.AddSeconds(Options.PreviewSeconds);
         var envelope = Wire.Element(new { schema = "vairas-chat-preview-consent/1", actorIdentityId = actor.IdentityId, actorUserId = actor.UserId, schoolId = school, conversationId = conversation, toolInvocationId = id, toolName = name, toolContractVersion = "chat-tools/1", targetContext = "Scheduling", operationId = operation, ownerPreviewVersion = owner.PreviewVersion, kind = owner.Kind, arguments = owner.Arguments, sourceRevisions = owner.SourceRevisions, displayedPreview = owner.Display, expiresAt = expires });
-        if (conversationRow.ExecutionProfile == Vairas.ConfirmedActions.LessonActions.Profile)
+        if (conversationRow.ExecutionProfile == Vairas.ChatBackend.Business.Security.ConfirmedActions.LessonActions.Profile)
         {
             var node = System.Text.Json.Nodes.JsonNode.Parse(envelope.GetRawText())!.AsObject();
             node["schema"] = "vairas-chat-confirmed-lesson-action/1";
             node["executionProfile"] = conversationRow.ExecutionProfile;
             node["actorSessionId"] = actor.SessionId;
-            node["commandDigest"] = Vairas.ConfirmedActions.LessonActions.Digest(owner.Kind, owner.Arguments, owner.SourceRevisions);
+            node["commandDigest"] = Vairas.ChatBackend.Business.Security.ConfirmedActions.LessonActions.Digest(owner.Kind, owner.Arguments, owner.SourceRevisions);
             envelope = Wire.Element(node);
         }
         var tool = new ToolInvocation { Id = id, SchoolId = school, ConversationId = conversation, RunId = runId, SequenceNo = sequence, ToolName = name, Effect = ToolEffect.Write, TargetContext = "Scheduling", CanonicalArguments = ChatRules.Canonical(arguments), Preview = ChatRules.Canonical(envelope), ExpectedSourceRevisions = ChatRules.Canonical(owner.SourceRevisions), ActionDigest = ChatRules.Hash(envelope), ExpiresAt = expires, OperationId = operation, Status = InvocationStatus.AwaitingConfirmation, CreatedAt = Now };
