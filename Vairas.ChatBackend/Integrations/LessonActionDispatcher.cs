@@ -25,7 +25,7 @@ public sealed class LessonActionDispatcher(
         LessonActions.Validate(action);
         if (actor is not null && !options.Enabled)
         {
-            throw ChatErrors.Dependency("MCP_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.McpDisabled);
         }
 
         if (
@@ -36,7 +36,7 @@ public sealed class LessonActionDispatcher(
             || endpoint.Fragment.Length != 0
         )
         {
-            throw ChatErrors.Dependency("MCP_CONFIGURATION_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.McpConfigurationInvalid);
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -70,7 +70,7 @@ public sealed class LessonActionDispatcher(
             );
         if (!response.IsSuccessStatusCode)
         {
-            throw ChatErrors.Dependency("DELEGATION_REJECTED");
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
         }
 
         using var tokenJson = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
@@ -81,7 +81,7 @@ public sealed class LessonActionDispatcher(
             || token.GetProperty("expires_in").GetInt32() is < 1 or > 3600
         )
         {
-            throw ChatErrors.Dependency("DELEGATION_REJECTED");
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
         }
 
         if (
@@ -92,7 +92,7 @@ public sealed class LessonActionDispatcher(
             )
         )
         {
-            throw ChatErrors.Dependency("DELEGATION_REJECTED");
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
         }
 
         using var http = clients.CreateClient("mcp");
@@ -120,7 +120,7 @@ public sealed class LessonActionDispatcher(
             || catalog[0].ProtocolTool.Annotations?.ReadOnlyHint != false
         )
         {
-            throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
+            throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
         }
 
         if (
@@ -130,7 +130,7 @@ public sealed class LessonActionDispatcher(
             || LessonActions.Hash(outputSchema) != LessonActions.Hash(LessonActions.OutputSchema)
         )
         {
-            throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
+            throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
         }
 
         var payload = JsonSerializer.SerializeToElement(action, LessonActions.Json);
@@ -145,10 +145,10 @@ public sealed class LessonActionDispatcher(
             || structured.GetRawText().Length > 32768
         )
         {
-            throw ChatErrors.Dependency("EXECUTION_OUTCOME_UNKNOWN");
+            throw new ServiceUnavailableException(FailureReasons.ExecutionOutcomeUnknown);
         }
 
         return structured.Deserialize<LessonActionReceipt>(LessonActions.Json)
-            ?? throw ChatErrors.Dependency("EXECUTION_OUTCOME_UNKNOWN");
+            ?? throw new ServiceUnavailableException(FailureReasons.ExecutionOutcomeUnknown);
     }
 }

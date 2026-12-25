@@ -173,7 +173,7 @@ public sealed class LessonExecutionTests
                 default
             )
         );
-        Assert.Equal("PREVIEW_ONLY", error.Code);
+        Assert.Equal("PREVIEW_ONLY", error.Reason.Code);
     }
 
     [Fact]

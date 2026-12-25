@@ -202,7 +202,7 @@ public sealed class MemoryStore : IChatStore
         {
             if (row.SchoolId != school)
             {
-                throw ChatErrors.Missing();
+                throw new NotFoundException(FailureReasons.ResourceNotAvailable);
             }
 
             Table<T>().Add(row);

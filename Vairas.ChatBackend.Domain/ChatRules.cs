@@ -26,7 +26,7 @@ public static class ChatRules
     {
         if (value == Guid.Empty)
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
     }
 
@@ -34,7 +34,7 @@ public static class ChatRules
     {
         if (string.IsNullOrWhiteSpace(text) || Encoding.UTF8.GetByteCount(text) > 16384)
         {
-            throw ChatErrors.Invalid("MESSAGE_SIZE_INVALID");
+            throw new BadRequestException(FailureReasons.MessageSizeInvalid);
         }
 
         ValidUnicode(text);
@@ -44,7 +44,7 @@ public static class ChatRules
     {
         if (until <= now)
         {
-            throw ChatErrors.Dependency("ADMISSION_EXPIRED");
+            throw new ServiceUnavailableException(FailureReasons.AdmissionExpired);
         }
     }
 
@@ -66,7 +66,7 @@ public static class ChatRules
                 var properties = value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
                 if (properties.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != properties.Length)
                 {
-                    throw ChatErrors.Invalid("DUPLICATE_PROPERTY");
+                    throw new BadRequestException(FailureReasons.DuplicateProperty);
                 }
 
                 b.Append('{');
@@ -104,7 +104,7 @@ public static class ChatRules
             case JsonValueKind.Number:
                 if (!value.TryGetInt64(out var number) || number is < -9007199254740991 or > 9007199254740991)
                 {
-                    throw ChatErrors.Invalid("UNSAFE_NUMBER");
+                    throw new BadRequestException(FailureReasons.UnsafeNumber);
                 }
 
                 b.Append(number.ToString(CultureInfo.InvariantCulture));
@@ -119,7 +119,7 @@ public static class ChatRules
                 b.Append("null");
                 break;
             default:
-                throw ChatErrors.Invalid();
+                throw new BadRequestException(FailureReasons.ValidationFailed);
         }
     }
 
@@ -177,7 +177,7 @@ public static class ChatRules
             {
                 if (!char.IsHighSurrogate(value[i]) || i + 1 == value.Length || !char.IsLowSurrogate(value[i + 1]))
                 {
-                    throw ChatErrors.Invalid("INVALID_UNICODE");
+                    throw new BadRequestException(FailureReasons.InvalidUnicode);
                 }
 
                 i++;

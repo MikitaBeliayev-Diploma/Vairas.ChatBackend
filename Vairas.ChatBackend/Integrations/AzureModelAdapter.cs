@@ -43,7 +43,7 @@ public sealed class AzureModelAdapter(
             || model.CredentialSecretRef != "Model:Credential"
         )
         {
-            throw ChatErrors.Dependency("MODEL_CONFIGURATION_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.ModelConfigurationInvalid);
         }
 
         var transportOptions = new AzureOpenAIClientOptions { RetryPolicy = new ClientRetryPolicy(0) };

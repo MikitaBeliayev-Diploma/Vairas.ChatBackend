@@ -43,11 +43,11 @@ public sealed class WorkloadTokens(IHttpClientFactory clients, DependencyOptions
             using var response = await clients.CreateClient("owners").SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                throw ChatErrors.Dependency("WORKLOAD_TOKEN_REJECTED");
+                throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
             }
 
             var result = await response.Content.ReadFromJsonAsync<TokenReply>(cancellationToken: ct)
-                ?? throw ChatErrors.Dependency("WORKLOAD_TOKEN_REJECTED");
+                ?? throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
             if (
                 !result.TokenType.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
                 || string.IsNullOrWhiteSpace(result.AccessToken)
@@ -55,7 +55,7 @@ public sealed class WorkloadTokens(IHttpClientFactory clients, DependencyOptions
                 || options.Scope.Split(' ').Except(result.Scope.Split(' '), StringComparer.Ordinal).Any()
             )
             {
-                throw ChatErrors.Dependency("WORKLOAD_TOKEN_REJECTED");
+                throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
             }
 
             token = result.AccessToken;

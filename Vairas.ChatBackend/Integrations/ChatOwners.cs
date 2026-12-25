@@ -25,12 +25,12 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
             || session.GetProperty("sessionId").GetGuid() != actor.SessionId
         )
         {
-            throw ChatErrors.Dependency("IDENTITY_BINDING_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.IdentityBindingInvalid);
         }
 
         if (!session.GetProperty("active").GetBoolean())
         {
-            throw new UnauthorizedException("SESSION_INVALID");
+            throw new UnauthorizedException(FailureReasons.SessionInvalid);
         }
 
         var until = session.GetProperty("validUntil").GetDateTimeOffset();
@@ -47,12 +47,12 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
         var user = profile.GetProperty("userId").GetGuid();
         if (user == Guid.Empty || actor.UserId != Guid.Empty && actor.UserId != user)
         {
-            throw ChatErrors.Dependency("IDENTITY_BINDING_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.IdentityBindingInvalid);
         }
 
         if (profile.GetProperty("status").GetString() != "Active")
         {
-            throw new ForbiddenException("PROFILE_INACTIVE");
+            throw new ForbiddenException(FailureReasons.ProfileInactive);
         }
 
         return actor with
@@ -72,7 +72,8 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
             null,
             ct
         );
-        return result.Deserialize<SchoolAccess>(Wire.Json) ?? throw ChatErrors.Dependency("OWNER_RESPONSE_INVALID");
+        return result.Deserialize<SchoolAccess>(Wire.Json)
+            ?? throw new ServiceUnavailableException(FailureReasons.OwnerResponseInvalid);
     }
 
     public Task<JsonElement> ReadToolAsync(
@@ -94,9 +95,10 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
         var result = await tools.CallAsync(name, arguments, school, actor, ct);
         if (result.GetProperty("arguments").GetProperty("schoolId").GetGuid() != school)
         {
-            throw ChatErrors.Dependency("OWNER_PREVIEW_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.OwnerPreviewInvalid);
         }
 
-        return result.Deserialize<OwnerPreview>(Wire.Json) ?? throw ChatErrors.Dependency("OWNER_PREVIEW_INVALID");
+        return result.Deserialize<OwnerPreview>(Wire.Json)
+            ?? throw new ServiceUnavailableException(FailureReasons.OwnerPreviewInvalid);
     }
 }

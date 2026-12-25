@@ -26,7 +26,7 @@ public sealed class McpTools(
         arguments = ToolCatalog.Normalize(name, arguments, school);
         if (!options.Enabled)
         {
-            throw ChatErrors.Dependency("MCP_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.McpDisabled);
         }
 
         if (
@@ -37,7 +37,7 @@ public sealed class McpTools(
             || endpoint.Fragment.Length != 0
         )
         {
-            throw ChatErrors.Dependency("MCP_CONFIGURATION_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.McpConfigurationInvalid);
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -69,7 +69,7 @@ public sealed class McpTools(
             using var tokenResponse = await clients.CreateClient("owners").SendAsync(tokenRequest, deadline.Token);
             if (!tokenResponse.IsSuccessStatusCode)
             {
-                throw ChatErrors.Dependency("DELEGATION_REJECTED");
+                throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
             }
 
             var token = await tokenResponse.Content.ReadFromJsonAsync<TokenReply>(cancellationToken: deadline.Token);
@@ -82,7 +82,7 @@ public sealed class McpTools(
                 || !scopes.Split(' ').Order().SequenceEqual(token.Scope.Split(' ').Order())
             )
             {
-                throw ChatErrors.Dependency("DELEGATION_REJECTED");
+                throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
             }
 
             using var http = clients.CreateClient("mcp");
@@ -108,7 +108,7 @@ public sealed class McpTools(
                 || catalog.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count() != catalog.Count
             )
             {
-                throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
+                throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
             }
 
             foreach (var item in catalog)
@@ -124,7 +124,7 @@ public sealed class McpTools(
                     || ChatRules.Hash(outputSchema) != ChatRules.Hash(OutputContracts.Schema(item.Name))
                 )
                 {
-                    throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
+                    throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
                 }
             }
             var result = await client.CallToolAsync(
@@ -159,18 +159,18 @@ public sealed class McpTools(
                     )
                     {
                         throw code == "OWNER_CONFLICT"
-                            ? ChatErrors.Conflict(owner.GetString()!)
-                            : new UnprocessableEntityException(owner.GetString()!);
+                            ? new ConflictException(FailureReasons.OfOwner(owner.GetString()!))
+                            : new UnprocessableEntityException(FailureReasons.OfOwner(owner.GetString()!));
                     }
                 }
                 throw code switch
                 {
-                    "RESOURCE_NOT_AVAILABLE" => ChatErrors.Missing(),
-                    "SESSION_INVALID" => new UnauthorizedException(code),
-                    "PROFILE_INACTIVE" => new ForbiddenException(code),
-                    "OWNER_CONFLICT" => ChatErrors.Conflict(code),
-                    "OWNER_INPUT_REJECTED" => new UnprocessableEntityException(code),
-                    _ => ChatErrors.Dependency(code),
+                    "RESOURCE_NOT_AVAILABLE" => new NotFoundException(FailureReasons.ResourceNotAvailable),
+                    "SESSION_INVALID" => new UnauthorizedException(FailureReasons.SessionInvalid),
+                    "PROFILE_INACTIVE" => new ForbiddenException(FailureReasons.ProfileInactive),
+                    "OWNER_CONFLICT" => new ConflictException(FailureReasons.OwnerConflict),
+                    "OWNER_INPUT_REJECTED" => new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
+                    _ => new ServiceUnavailableException(FailureReasons.OfToolServer(code)),
                 };
             }
             if (
@@ -180,14 +180,14 @@ public sealed class McpTools(
                 || System.Text.Encoding.UTF8.GetByteCount(structured.GetRawText()) > 32768
             )
             {
-                throw ChatErrors.Dependency("MCP_RESPONSE_INVALID");
+                throw new ServiceUnavailableException(FailureReasons.McpResponseInvalid);
             }
 
             return structured.Clone();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw ChatErrors.Dependency("MCP_TIMEOUT");
+            throw new ServiceUnavailableException(FailureReasons.McpTimeout);
         }
         catch (Exception e)
             when (e
@@ -197,7 +197,7 @@ public sealed class McpTools(
                         or ModelContextProtocol.McpException
             )
         {
-            throw ChatErrors.Dependency("MCP_UNAVAILABLE");
+            throw new ServiceUnavailableException(FailureReasons.McpUnavailable);
         }
     }
 

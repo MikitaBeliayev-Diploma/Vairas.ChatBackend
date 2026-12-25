@@ -39,9 +39,9 @@ public sealed partial class Boundary(RequestDelegate next, ILogger<Boundary> log
                 await Problems.WriteAsync(http, http.Response.StatusCode, "HTTP_ERROR");
             }
         }
-        catch (BusinessException e)
+        catch (VairasBaseException e)
         {
-            await Problems.WriteAsync(http, StatusOf(e), e.Code);
+            await Problems.WriteAsync(http, StatusOf(e), e.Reason.Code);
         }
         catch (BadHttpRequestException e)
         {
@@ -74,7 +74,7 @@ public sealed partial class Boundary(RequestDelegate next, ILogger<Boundary> log
     [GeneratedRegex("^[A-Za-z0-9._-]{1,64}$")]
     private static partial Regex Pattern();
 
-    private static int StatusOf(BusinessException exception) =>
+    private static int StatusOf(VairasBaseException exception) =>
         exception switch
         {
             BadRequestException => StatusCodes.Status400BadRequest,

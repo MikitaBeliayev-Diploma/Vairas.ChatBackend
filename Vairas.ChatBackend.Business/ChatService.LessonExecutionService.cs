@@ -11,7 +11,7 @@ public sealed partial class ChatService
         var saved = Wire.Read<JsonElement>(tool.Preview!);
         if (!saved.TryGetProperty("executionProfile", out var profile) || profile.GetString() != LessonActions.Profile)
         {
-            throw ChatErrors.Conflict("PREVIEW_ONLY");
+            throw new ConflictException(FailureReasons.PreviewOnly);
         }
 
         var binding = new LessonActionBinding(
@@ -63,7 +63,7 @@ public sealed partial class ChatService
     {
         if (!request.Approved || request.OperationId != operation || operation == Guid.Empty)
         {
-            throw ChatErrors.Invalid("EXACT_APPROVAL_REQUIRED");
+            throw new BadRequestException(FailureReasons.ExactApprovalRequired);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
@@ -80,13 +80,13 @@ public sealed partial class ChatService
                 || snapshot.ActionDigest != request.ArgumentsFingerprint
             )
             {
-                throw ChatErrors.Conflict("CONFIRMATION_MISMATCH");
+                throw new ConflictException(FailureReasons.ConfirmationMismatch);
             }
 
             await read.CommitAsync(ct);
             if (snapshot.Status is InvocationStatus.Expired or InvocationStatus.Cancelled or InvocationStatus.Failed)
             {
-                throw ChatErrors.Conflict("PREVIEW_NOT_EXECUTABLE");
+                throw new ConflictException(FailureReasons.PreviewNotExecutable);
             }
 
             if (snapshot.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed))
@@ -96,7 +96,7 @@ public sealed partial class ChatService
         }
         if (!Options.ConfirmedLessonActionsEnabled || actions is null)
         {
-            throw ChatErrors.Dependency("LESSON_ACTIONS_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.LessonActionsDisabled);
         }
 
         OwnerPreview current;
@@ -110,9 +110,9 @@ public sealed partial class ChatService
                 ct
             );
         }
-        catch (BusinessException refused) when (Explainable(refused))
+        catch (VairasBaseException refused) when (Explainable(refused))
         {
-            await RefuseStored(school, preview, refused.Code, actor, ct);
+            await RefuseStored(school, preview, refused.Reason.Code, actor, ct);
             throw;
         }
         var saved = Wire.Read<JsonElement>(snapshot.Preview!);
@@ -124,7 +124,7 @@ public sealed partial class ChatService
         )
         {
             await RefuseStored(school, preview, "PREVIEW_STALE", actor, ct);
-            throw ChatErrors.Conflict("PREVIEW_STALE");
+            throw new ConflictException(FailureReasons.PreviewStale);
         }
         (actor, access) = await Admission(school, actor, ct);
         LessonAction action;
@@ -134,12 +134,12 @@ public sealed partial class ChatService
             var conversation = await session.FindAsync<Conversation>(c => c.Id == tool.ConversationId, ct);
             if (conversation?.Status != ConversationStatus.Open)
             {
-                throw ChatErrors.Conflict("CONVERSATION_ARCHIVED");
+                throw new ConflictException(FailureReasons.ConversationArchived);
             }
 
             if (tool.Status is InvocationStatus.Expired or InvocationStatus.Cancelled or InvocationStatus.Failed)
             {
-                throw ChatErrors.Conflict("PREVIEW_NOT_EXECUTABLE");
+                throw new ConflictException(FailureReasons.PreviewNotExecutable);
             }
 
             if (tool.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed))
@@ -153,7 +153,7 @@ public sealed partial class ChatService
                 || !Options.ConfirmedLessonActionsEnabled
             )
             {
-                throw ChatErrors.Conflict("PREVIEW_NOT_CONFIRMABLE");
+                throw new ConflictException(FailureReasons.PreviewNotConfirmable);
             }
 
             if (
@@ -168,7 +168,7 @@ public sealed partial class ChatService
                 is not null
             )
             {
-                throw ChatErrors.Conflict("EXECUTION_IN_PROGRESS");
+                throw new ConflictException(FailureReasons.ExecutionInProgress);
             }
 
             if (await session.FindAsync<ActionConfirmation>(c => c.InvocationId == preview, ct) is null)
@@ -236,7 +236,8 @@ public sealed partial class ChatService
         }
 
         await using var session = await store.OpenAsync(b.SchoolId, b.UserId, true, ct);
-        var tool = await session.FindAsync<ToolInvocation>(i => i.Id == b.PreviewId, ct) ?? throw ChatErrors.Missing();
+        var tool = await session.FindAsync<ToolInvocation>(i => i.Id == b.PreviewId, ct)
+            ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         if (tool.Status is not (InvocationStatus.Executing or InvocationStatus.Unknown))
         {
             return ExecutionDto(tool);

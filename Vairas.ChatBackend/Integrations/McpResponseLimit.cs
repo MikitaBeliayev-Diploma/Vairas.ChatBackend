@@ -12,7 +12,7 @@ public sealed class McpResponseLimit : DelegatingHandler
         {
             if (response.Content.Headers.ContentLength > 524288)
             {
-                throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
+                throw new ServiceUnavailableException(FailureReasons.McpResponseTooLarge);
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
@@ -26,7 +26,7 @@ public sealed class McpResponseLimit : DelegatingHandler
             {
                 if (buffer.Length + length > 524288)
                 {
-                    throw ChatErrors.Dependency("MCP_RESPONSE_TOO_LARGE");
+                    throw new ServiceUnavailableException(FailureReasons.McpResponseTooLarge);
                 }
 
                 await buffer.WriteAsync(chunk.AsMemory(0, length), ct);

@@ -56,11 +56,11 @@ public sealed class AdapterTests
         var disabled = await Business.ThrowsBusinessAsync(() =>
             tools.CallAsync("get_my_enrollments", Wire.Element(new { }), Guid.NewGuid(), actor, default)
         );
-        Assert.Equal("MCP_DISABLED", disabled.Code);
+        Assert.Equal("MCP_DISABLED", disabled.Reason.Code);
         Assert.Equal(0, handler.Count);
         using var limited = new HttpClient(new McpResponseLimit { InnerHandler = handler });
         var oversized = await Business.ThrowsBusinessAsync(() => limited.GetAsync("https://localhost:7900/mcp"));
-        Assert.Equal("MCP_RESPONSE_TOO_LARGE", oversized.Code);
+        Assert.Equal("MCP_RESPONSE_TOO_LARGE", oversized.Reason.Code);
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public sealed class AdapterTests
         var error = await Business.ThrowsBusinessAsync(() =>
             transport.SendAsync("https://localhost:7100", "safe", HttpMethod.Get, null, null, default)
         );
-        Assert.Equal(code, error.Code);
+        Assert.Equal(code, error.Reason.Code);
         Assert.DoesNotContain("private-owner-detail", error.Message);
     }
 }

@@ -110,7 +110,7 @@ public sealed class SchoolTimeTests
         Assert.Contains("Chat limits", validator.Validate(null, new() { MaxToolCalls = 5 }).FailureMessage);
         Assert.Equal(
             "SCHOOL_TIME_ZONE_INVALID",
-            Business.ThrowsBusiness(() => SchoolTime.Zone("Europe/Atlantis")).Code
+            Business.ThrowsBusiness(() => SchoolTime.Zone("Europe/Atlantis")).Reason.Code
         );
     }
 
@@ -169,9 +169,9 @@ public sealed class SchoolTimeTests
     {
         Assert.Equal(
             "INVALID_TOOL_ARGUMENTS",
-            Business.ThrowsBusiness(() => Booking(value, "2026-12-29T09:45:00", Vilnius)).Code
+            Business.ThrowsBusiness(() => Booking(value, "2026-12-29T09:45:00", Vilnius)).Reason.Code
         );
-        Assert.Equal("INVALID_TOOL_ARGUMENTS", Business.ThrowsBusiness(() => Lessons(value, "2026-12-30")).Code);
+        Assert.Equal("INVALID_TOOL_ARGUMENTS", Business.ThrowsBusiness(() => Lessons(value, "2026-12-30")).Reason.Code);
     }
 
     [Fact]
@@ -180,11 +180,11 @@ public sealed class SchoolTimeTests
         // 2027-03-28: 03:00–03:59 does not exist; the minute before and the first minute after do.
         Assert.Equal(
             "SCHOOL_TIME_DOES_NOT_EXIST",
-            Business.ThrowsBusiness(() => Booking("2027-03-28T03:00:00", "2027-03-28T04:30:00", Vilnius)).Code
+            Business.ThrowsBusiness(() => Booking("2027-03-28T03:00:00", "2027-03-28T04:30:00", Vilnius)).Reason.Code
         );
         Assert.Equal(
             "SCHOOL_TIME_DOES_NOT_EXIST",
-            Business.ThrowsBusiness(() => Booking("2027-03-28T02:15:00", "2027-03-28T03:59:00", Vilnius)).Code
+            Business.ThrowsBusiness(() => Booking("2027-03-28T02:15:00", "2027-03-28T03:59:00", Vilnius)).Reason.Code
         );
         var around = Booking("2027-03-28T02:59:00", "2027-03-28T04:00:00", Vilnius);
         Assert.Equal(Utc("2027-03-28T00:59:00Z"), Time(around, "startsAt"));
@@ -192,11 +192,11 @@ public sealed class SchoolTimeTests
         // 2026-10-25: 03:00–03:59 happens twice; 02:59 and 04:00 happen once.
         Assert.Equal(
             "SCHOOL_TIME_AMBIGUOUS",
-            Business.ThrowsBusiness(() => Booking("2026-10-25T03:00:00", "2026-10-25T04:30:00", Vilnius)).Code
+            Business.ThrowsBusiness(() => Booking("2026-10-25T03:00:00", "2026-10-25T04:30:00", Vilnius)).Reason.Code
         );
         Assert.Equal(
             "SCHOOL_TIME_AMBIGUOUS",
-            Business.ThrowsBusiness(() => Booking("2026-10-25T02:15:00", "2026-10-25T03:59:00", Vilnius)).Code
+            Business.ThrowsBusiness(() => Booking("2026-10-25T02:15:00", "2026-10-25T03:59:00", Vilnius)).Reason.Code
         );
         var across = Booking("2026-10-25T02:59:00", "2026-10-25T04:00:00", Vilnius);
         Assert.Equal(Utc("2026-10-24T23:59:00Z"), Time(across, "startsAt"));
@@ -241,7 +241,10 @@ public sealed class SchoolTimeTests
         Assert.Equal(Utc("2027-03-28T01:30:00Z"), Time(Lessons("2027-03-28T03:30:00", "2027-03-29"), "from"));
         Assert.Equal(Utc("2026-10-25T01:30:00Z"), Time(Lessons("2026-10-25T03:30:00", "2026-10-26"), "from"));
         // The limit of 31 days still applies to the converted window.
-        Assert.Equal("QUERY_WINDOW_EXCEEDED", Business.ThrowsBusiness(() => Lessons("2026-12-01", "2027-01-02")).Code);
+        Assert.Equal(
+            "QUERY_WINDOW_EXCEEDED",
+            Business.ThrowsBusiness(() => Lessons("2026-12-01", "2027-01-02")).Reason.Code
+        );
     }
 
     [Fact]

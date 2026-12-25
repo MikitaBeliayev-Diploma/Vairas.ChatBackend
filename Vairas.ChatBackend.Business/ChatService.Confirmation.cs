@@ -112,7 +112,7 @@ public sealed partial class ChatService
             || owner.Kind != (name == "preview_lesson_booking" ? "Booking" : "Rescheduling")
         )
         {
-            throw ChatErrors.Dependency("OWNER_PREVIEW_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.OwnerPreviewInvalid);
         }
 
         _ = ChatRules.Canonical(Wire.Element(owner));
@@ -132,7 +132,7 @@ public sealed partial class ChatService
             is not null
         )
         {
-            throw ChatErrors.Conflict("EXECUTION_IN_PROGRESS");
+            throw new ConflictException(FailureReasons.ExecutionInProgress);
         }
 
         foreach (
@@ -241,11 +241,11 @@ public sealed partial class ChatService
     )
     {
         var tool = await session.FindAsync<ToolInvocation>(i => i.Id == preview && i.Effect == ToolEffect.Write, ct)
-            ?? throw ChatErrors.Missing();
+            ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         await Conversation(session, tool.ConversationId, actor, access, ct);
         if (RefusedAtPreview(tool))
         {
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
         if (tool.ExpiresAt <= Now && tool.Status is InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed)
@@ -278,7 +278,7 @@ public sealed partial class ChatService
     {
         if (!request.Approved || request.OperationId != operation || operation == Guid.Empty)
         {
-            throw ChatErrors.Invalid("EXACT_APPROVAL_REQUIRED");
+            throw new BadRequestException(FailureReasons.ExactApprovalRequired);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
@@ -293,7 +293,7 @@ public sealed partial class ChatService
                     != actor.IdentityId
             )
             {
-                throw ChatErrors.Conflict("CONFIRMATION_MISMATCH");
+                throw new ConflictException(FailureReasons.ConfirmationMismatch);
             }
 
             var prior = await read.FindAsync<ActionConfirmation>(
@@ -307,7 +307,7 @@ public sealed partial class ChatService
             }
             if (snapshot.Status != InvocationStatus.AwaitingConfirmation)
             {
-                throw ChatErrors.Conflict("PREVIEW_NOT_CONFIRMABLE");
+                throw new ConflictException(FailureReasons.PreviewNotConfirmable);
             }
 
             await read.CommitAsync(ct);
@@ -323,9 +323,9 @@ public sealed partial class ChatService
                 ct
             );
         }
-        catch (BusinessException refused) when (Explainable(refused))
+        catch (VairasBaseException refused) when (Explainable(refused))
         {
-            await RefuseStored(school, preview, refused.Code, actor, ct);
+            await RefuseStored(school, preview, refused.Reason.Code, actor, ct);
             throw;
         }
         var saved = Wire.Read<JsonElement>(snapshot.Preview!);
@@ -337,7 +337,7 @@ public sealed partial class ChatService
         )
         {
             await RefuseStored(school, preview, "PREVIEW_STALE", actor, ct);
-            throw ChatErrors.Conflict("PREVIEW_STALE");
+            throw new ConflictException(FailureReasons.PreviewStale);
         }
         (actor, access) = await Admission(school, actor, ct);
         await using var session = await store.OpenAsync(school, actor.UserId, true, ct);
@@ -357,7 +357,7 @@ public sealed partial class ChatService
             || ChatRules.Hash(Wire.Read<JsonElement>(tool.Preview!)) != request.ArgumentsFingerprint
         )
         {
-            throw ChatErrors.Conflict("PREVIEW_NOT_CONFIRMABLE");
+            throw new ConflictException(FailureReasons.PreviewNotConfirmable);
         }
 
         confirmation = new()

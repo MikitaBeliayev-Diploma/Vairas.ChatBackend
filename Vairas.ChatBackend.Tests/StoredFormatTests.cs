@@ -101,7 +101,7 @@ public sealed class StoredFormatTests
         var w = new TestWorld();
         w.Clock.Now = Now;
         var session = await w.Session();
-        w.Owners.PreviewRefusal = new ConflictException("RESOURCE_UNAVAILABLE");
+        w.Owners.PreviewRefusal = new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Booking(w))]));
         w.Model.Turns.Enqueue(new("That time is not available.", []));
         await w.Service.MessageAsync(

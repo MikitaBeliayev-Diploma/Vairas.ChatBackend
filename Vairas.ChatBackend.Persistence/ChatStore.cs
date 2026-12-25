@@ -169,7 +169,7 @@ public sealed class ChatStore(IDbContextFactory<ChatDbContext> factory, StoreOpt
         {
             if (limit is < 1 or > 1000)
             {
-                throw ChatErrors.Invalid();
+                throw new BadRequestException(FailureReasons.ValidationFailed);
             }
 
             var query = db.Set<T>().Where(r => r.SchoolId == school).Where(predicate);
@@ -201,7 +201,7 @@ public sealed class ChatStore(IDbContextFactory<ChatDbContext> factory, StoreOpt
         {
             if (row.SchoolId != school)
             {
-                throw ChatErrors.Missing();
+                throw new NotFoundException(FailureReasons.ResourceNotAvailable);
             }
 
             db.Add(row);
@@ -215,7 +215,7 @@ public sealed class ChatStore(IDbContextFactory<ChatDbContext> factory, StoreOpt
             }
             catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: "23505" })
             {
-                throw ChatErrors.Conflict("IDEMPOTENCY_KEY_REUSED");
+                throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
         }
 

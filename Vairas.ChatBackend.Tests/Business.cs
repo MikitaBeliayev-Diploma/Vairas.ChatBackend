@@ -6,12 +6,12 @@ namespace Vairas.ChatBackend.Tests;
 /// <summary>Assertions on application errors by category; the HTTP status is derived exactly as the API layer maps it.</summary>
 internal static class Business
 {
-    public static async Task<BusinessException> ThrowsBusinessAsync(Func<Task> action) =>
-        await Assert.ThrowsAnyAsync<BusinessException>(action);
+    public static async Task<VairasBaseException> ThrowsBusinessAsync(Func<Task> action) =>
+        await Assert.ThrowsAnyAsync<VairasBaseException>(action);
 
-    public static BusinessException ThrowsBusiness(Action action) => Assert.ThrowsAny<BusinessException>(action);
+    public static VairasBaseException ThrowsBusiness(Action action) => Assert.ThrowsAny<VairasBaseException>(action);
 
-    public static int HttpStatus(this BusinessException exception) =>
+    public static int HttpStatus(this VairasBaseException exception) =>
         exception switch
         {
             BadRequestException => 400,

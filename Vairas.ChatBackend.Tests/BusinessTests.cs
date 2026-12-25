@@ -66,7 +66,7 @@ public sealed class BusinessTests
         var error = await Business.ThrowsBusinessAsync(() =>
             w.Service.MessageAsync(w.School, session.SessionId, new("Changed"), messageKey, w.Actor, default)
         );
-        Assert.Equal("IDEMPOTENCY_KEY_REUSED", error.Code);
+        Assert.Equal("IDEMPOTENCY_KEY_REUSED", error.Reason.Code);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed class BusinessTests
         var error = await Business.ThrowsBusinessAsync(() =>
             w.Service.MessageAsync(w.School, session.SessionId, new("Second"), Guid.NewGuid(), w.Actor, default)
         );
-        Assert.Equal("RUN_IN_PROGRESS", error.Code);
+        Assert.Equal("RUN_IN_PROGRESS", error.Reason.Code);
         release.TrySetResult();
         await first;
     }

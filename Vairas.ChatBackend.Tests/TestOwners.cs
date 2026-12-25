@@ -16,9 +16,9 @@ public sealed class TestOwners(TestClock clock) : IChatOwners
     public int Revision { get; set; } = 1;
     public bool Fail { get; set; }
     public int Reads { get; private set; }
-    public BusinessException? PreviewRefusal { get; set; }
+    public VairasBaseException? PreviewRefusal { get; set; }
     public Action? PreviewHook { get; set; }
-    public BusinessException? ReadRefusal { get; set; }
+    public VairasBaseException? ReadRefusal { get; set; }
 
     /// <summary>What an owner returns for a read; the fixed synthetic facts when not set.</summary>
     public JsonElement? ReadResult { get; set; }
@@ -30,12 +30,12 @@ public sealed class TestOwners(TestClock clock) : IChatOwners
     {
         if (Fail)
         {
-            throw ChatErrors.Dependency();
+            throw new ServiceUnavailableException(FailureReasons.DependencyUnavailable);
         }
 
         if (!Active)
         {
-            throw new UnauthorizedException("SESSION_INVALID");
+            throw new UnauthorizedException(FailureReasons.SessionInvalid);
         }
 
         return Task.FromResult(

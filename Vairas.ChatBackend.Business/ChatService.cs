@@ -41,7 +41,7 @@ public sealed partial class ChatService(
             || string.IsNullOrWhiteSpace(access.AccessStamp)
         )
         {
-            throw ChatErrors.Dependency("INVALID_AUTHORITY");
+            throw new ServiceUnavailableException(FailureReasons.InvalidAuthority);
         }
 
         ChatRules.Fresh(actor.ValidUntil, Now);
@@ -66,7 +66,7 @@ public sealed partial class ChatService(
         ChatRules.Id(id);
         Fresh(actor, access);
         var conversation = await session.FindAsync<Conversation>(c => c.Id == id && c.OwnerUserId == actor.UserId, ct)
-            ?? throw ChatErrors.Missing();
+            ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         if (!access.Allowed || conversation.AccessStamp != access.AccessStamp)
         {
             if (conversation.Status == ConversationStatus.Open)
@@ -74,7 +74,7 @@ public sealed partial class ChatService(
                 await Close(session, conversation, "ACCESS_CHANGED", ct);
                 await session.CommitAsync(ct);
             }
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
         return conversation;
     }
@@ -205,18 +205,18 @@ public sealed partial class ChatService(
         ChatRules.Id(operation);
         if (request.ExecutionProfile is not ("PreviewOnlyV1" or "ConfirmedLessonActionsV1"))
         {
-            throw ChatErrors.Invalid("EXECUTION_PROFILE_INVALID");
+            throw new BadRequestException(FailureReasons.ExecutionProfileInvalid);
         }
 
         if (request.ExecutionProfile == "ConfirmedLessonActionsV1" && !Options.ConfirmedLessonActionsEnabled)
         {
-            throw ChatErrors.Dependency("LESSON_ACTIONS_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.LessonActionsDisabled);
         }
 
         (actor, var access) = await Admission(request.SchoolId, actor, ct);
         if (!access.Allowed)
         {
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
         await using var session = await store.OpenAsync(request.SchoolId, actor.UserId, true, ct);
@@ -229,7 +229,7 @@ public sealed partial class ChatService(
         {
             if (existing.ExecutionProfile != request.ExecutionProfile)
             {
-                throw ChatErrors.Conflict("IDEMPOTENCY_KEY_REUSED");
+                throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
 
             return SessionDto(await Conversation(session, existing.Id, actor, access, ct));
@@ -260,13 +260,13 @@ public sealed partial class ChatService(
     {
         if (limit is < 1 or > 100 || before.HasValue != beforeId.HasValue || beforeId == Guid.Empty)
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
         if (!access.Allowed)
         {
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
         await using var session = await store.OpenAsync(school, actor.UserId, false, ct);
@@ -308,7 +308,7 @@ public sealed partial class ChatService(
     {
         if (after < 0 || limit is < 1 or > 100)
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
@@ -342,14 +342,14 @@ public sealed partial class ChatService(
         {
             if (c.ArchiveRequestId != operation || c.ArchiveExpectedRevision != request.ExpectedRevision)
             {
-                throw ChatErrors.Conflict("IDEMPOTENCY_KEY_REUSED");
+                throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
 
             return SessionDto(c);
         }
         if (c.Revision != request.ExpectedRevision)
         {
-            throw ChatErrors.Conflict();
+            throw new ConflictException(FailureReasons.RevisionConflict);
         }
 
         if (
@@ -360,7 +360,7 @@ public sealed partial class ChatService(
             is not null
         )
         {
-            throw ChatErrors.Conflict("IDEMPOTENCY_KEY_REUSED");
+            throw new ConflictException(FailureReasons.IdempotencyKeyReused);
         }
 
         await Close(session, c, "CONVERSATION_ARCHIVED", ct);
@@ -384,7 +384,7 @@ public sealed partial class ChatService(
         await Conversation(session, conversation, actor, access, ct);
         await RecoverExpired(session, conversation, ct);
         var r = await session.FindAsync<AssistantRun>(r => r.ConversationId == conversation && r.Id == run, ct)
-            ?? throw ChatErrors.Missing();
+            ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         await session.CommitAsync(ct);
         return new(r.Id, r.Status.ToString(), r.ErrorCode, r.ResponseMessageId);
     }
@@ -399,7 +399,7 @@ public sealed partial class ChatService(
     {
         if (limit is < 1 or > 100)
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
 
         if (
@@ -409,13 +409,13 @@ public sealed partial class ChatService(
             || filter?.OperationId == Guid.Empty
         )
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
         if (!access.Allowed || !access.CanAudit)
         {
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
         Fresh(actor, access);
@@ -431,7 +431,7 @@ public sealed partial class ChatService(
         ChatRules.Id(query.OperationId);
         if (query.ArgumentsFingerprint is not { Length: 64 })
         {
-            throw ChatErrors.Invalid();
+            throw new BadRequestException(FailureReasons.ValidationFailed);
         }
 
         return store.ConfirmationAsync(query, ct);

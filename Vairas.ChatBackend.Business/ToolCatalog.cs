@@ -112,7 +112,7 @@ public static class ToolCatalog
     ];
 
     public static ToolDefinition Definition(string name) =>
-        All.SingleOrDefault(t => t.Name == name) ?? throw ChatErrors.Invalid("TOOL_NOT_ALLOWED");
+        All.SingleOrDefault(t => t.Name == name) ?? throw new BadRequestException(FailureReasons.ToolNotAllowed);
 
     /// <summary>
     /// Checks the arguments of a tool call and writes them in one exact form: identifiers as lower-case GUIDs, date-times
@@ -124,7 +124,7 @@ public static class ToolCatalog
         var definition = Definition(name);
         if (value.ValueKind != JsonValueKind.Object)
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         _ = ChatRules.Canonical(value);
@@ -133,7 +133,7 @@ public static class ToolCatalog
         {
             if (!allowed.TryGetProperty(property.Name, out var schema))
             {
-                throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+                throw new BadRequestException(FailureReasons.InvalidToolArguments);
             }
 
             var type = schema.GetProperty("type").GetString();
@@ -143,14 +143,14 @@ public static class ToolCatalog
                     && (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out _))
             )
             {
-                throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+                throw new BadRequestException(FailureReasons.InvalidToolArguments);
             }
         }
         foreach (var required in definition.Schema.GetProperty("required").EnumerateArray())
         {
             if (!value.TryGetProperty(required.GetString()!, out _))
             {
-                throw ChatErrors.Invalid("MISSING_TOOL_ARGUMENT");
+                throw new BadRequestException(FailureReasons.MissingToolArgument);
             }
         }
 
@@ -161,12 +161,12 @@ public static class ToolCatalog
             {
                 if (!Guid.TryParse(property.Value.GetString(), out var id) || id == Guid.Empty)
                 {
-                    throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+                    throw new BadRequestException(FailureReasons.InvalidToolArguments);
                 }
 
                 if (property.Name == "schoolId" && id != school)
                 {
-                    throw ChatErrors.Missing();
+                    throw new NotFoundException(FailureReasons.ResourceNotAvailable);
                 }
 
                 normalized[property.Name] = id.ToString("D");
@@ -186,12 +186,12 @@ public static class ToolCatalog
             && (string.IsNullOrWhiteSpace(reason.GetValue<string>()) || reason.GetValue<string>().Length > 500)
         )
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         if (normalized["scope"] is JsonNode scope && scope.GetValue<string>() is not ("mine" or "school"))
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
         // A lesson is either practical (one learner, one vehicle) or theory (one group): the two shapes never mix.
         if (
@@ -207,7 +207,7 @@ public static class ToolCatalog
             )
         )
         {
-            throw ChatErrors.Invalid("MISSING_TOOL_ARGUMENT");
+            throw new BadRequestException(FailureReasons.MissingToolArgument);
         }
 
         if (
@@ -215,17 +215,17 @@ public static class ToolCatalog
             && (normalized["groupId"] is null) == (normalized["enrollmentId"] is null)
         )
         {
-            throw ChatErrors.Invalid("MISSING_TOOL_ARGUMENT");
+            throw new BadRequestException(FailureReasons.MissingToolArgument);
         }
 
         if (normalized["expectedVersion"] is JsonNode version && version.GetValue<int>() < 1)
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         if (normalized["durationMinutes"] is JsonNode duration && duration.GetValue<int>() is < 1 or > 1440)
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         if (
@@ -233,7 +233,7 @@ public static class ToolCatalog
             && (string.IsNullOrWhiteSpace(category.GetValue<string>()) || category.GetValue<string>().Length > 8)
         )
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         if (normalized["from"] is not null && normalized["to"] is not null)
@@ -242,7 +242,7 @@ public static class ToolCatalog
             var to = DateTimeOffset.Parse(normalized["to"]!.GetValue<string>(), CultureInfo.InvariantCulture);
             if (to <= from || to - from > TimeSpan.FromDays(31))
             {
-                throw ChatErrors.Invalid("QUERY_WINDOW_EXCEEDED");
+                throw new BadRequestException(FailureReasons.QueryWindowExceeded);
             }
         }
         if (
@@ -252,7 +252,7 @@ public static class ToolCatalog
                 <= DateTimeOffset.Parse(normalized["startsAt"]!.GetValue<string>(), CultureInfo.InvariantCulture)
         )
         {
-            throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+            throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         return JsonSerializer.SerializeToElement(normalized);

@@ -15,7 +15,7 @@ public sealed class RefusedActionTests
     {
         var w = new TestWorld();
         var session = await w.Session();
-        w.Owners.PreviewRefusal = new ConflictException("RESOURCE_UNAVAILABLE");
+        w.Owners.PreviewRefusal = new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", w.Booking())]));
         w.Model.Turns.Enqueue(new("That time is not available. Please choose another one.", []));
         var reply = await w.Service.MessageAsync(
@@ -49,7 +49,7 @@ public sealed class RefusedActionTests
     {
         var w = new TestWorld();
         var session = await w.Session();
-        w.Owners.ReadRefusal = new NotFoundException("RESOURCE_NOT_AVAILABLE");
+        w.Owners.ReadRefusal = new NotFoundException(FailureReasons.ResourceNotAvailable);
         w.Model.Turns.Enqueue(
             new(
                 null,
@@ -101,12 +101,12 @@ public sealed class RefusedActionTests
     {
         var w = new TestWorld();
         var session = await w.Session();
-        w.Owners.PreviewRefusal = new ServiceUnavailableException("OWNER_UNAVAILABLE");
+        w.Owners.PreviewRefusal = new ServiceUnavailableException(FailureReasons.OwnerUnavailable);
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", w.Booking())]));
         var error = await Business.ThrowsBusinessAsync(() =>
             w.Service.MessageAsync(w.School, session.SessionId, new("Book a lesson"), Guid.NewGuid(), w.Actor, default)
         );
-        Assert.Equal("OWNER_UNAVAILABLE", error.Code);
+        Assert.Equal("OWNER_UNAVAILABLE", error.Reason.Code);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class RefusedActionTests
         {
             if (calls++ == 0)
             {
-                throw new ConflictException("RESOURCE_UNAVAILABLE");
+                throw new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
             }
         };
         w.Model.Turns.Enqueue(new(null, [new("first", "preview_lesson_booking", w.Booking())]));
@@ -148,7 +148,7 @@ public sealed class RefusedActionTests
     {
         var w = new TestWorld();
         var (_, preview) = await w.Preview();
-        w.Owners.PreviewRefusal = new ConflictException("RESOURCE_UNAVAILABLE");
+        w.Owners.PreviewRefusal = new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         var error = await Business.ThrowsBusinessAsync(() =>
             w.Service.ApproveAsync(
                 w.School,
@@ -159,7 +159,7 @@ public sealed class RefusedActionTests
                 default
             )
         );
-        Assert.Equal("RESOURCE_UNAVAILABLE", error.Code);
+        Assert.Equal("RESOURCE_UNAVAILABLE", error.Reason.Code);
         var attempt = Assert.Single(w.Store.Rows<ToolInvocation>(), t => t.Effect == ToolEffect.Write);
         Assert.Equal(InvocationStatus.Rejected, attempt.Status);
         Assert.Equal("RESOURCE_UNAVAILABLE", attempt.ErrorCode);

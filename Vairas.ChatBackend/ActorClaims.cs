@@ -11,7 +11,7 @@ public static class ActorClaims
         var header = http.Request.Headers.Authorization.ToString();
         if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
-            throw new UnauthorizedException("AUTHENTICATION_REQUIRED");
+            throw new UnauthorizedException(FailureReasons.AuthenticationRequired);
         }
 
         return new(

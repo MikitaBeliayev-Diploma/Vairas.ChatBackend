@@ -29,7 +29,9 @@ public static partial class SchoolTime
         !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) && zone.HasIanaId;
 
     public static TimeZoneInfo Zone(string id) =>
-        Known(id) ? TimeZoneInfo.FindSystemTimeZoneById(id) : throw ChatErrors.Dependency("SCHOOL_TIME_ZONE_INVALID");
+        Known(id)
+            ? TimeZoneInfo.FindSystemTimeZoneById(id)
+            : throw new ServiceUnavailableException(FailureReasons.SchoolTimeZoneInvalid);
 
     /// <summary>The UTC offset in force in the zone at <paramref name="instant"/>, written as <c>+02:00</c>.</summary>
     public static string Offset(TimeZoneInfo zone, DateTimeOffset instant)
@@ -69,17 +71,17 @@ public static partial class SchoolTime
                     out var instant
                 )
                 ? instant
-                : throw ChatErrors.Invalid("INVALID_TOOL_ARGUMENTS");
+                : throw new BadRequestException(FailureReasons.InvalidToolArguments);
         }
 
         if (exact && zone.IsInvalidTime(local))
         {
-            throw ChatErrors.Invalid("SCHOOL_TIME_DOES_NOT_EXIST");
+            throw new BadRequestException(FailureReasons.SchoolTimeDoesNotExist);
         }
 
         if (exact && zone.IsAmbiguousTime(local))
         {
-            throw ChatErrors.Invalid("SCHOOL_TIME_AMBIGUOUS");
+            throw new BadRequestException(FailureReasons.SchoolTimeAmbiguous);
         }
 
         return new DateTimeOffset(

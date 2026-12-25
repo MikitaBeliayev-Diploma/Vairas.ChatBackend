@@ -78,7 +78,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         {
             if (calls++ == 0)
             {
-                throw new ConflictException("RESOURCE_UNAVAILABLE");
+                throw new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
             }
         };
         w.Model.Turns.Enqueue(new(null, [new("first", "preview_lesson_booking", w.Booking())]));
@@ -105,7 +105,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         Assert.Equal(1L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='AwaitingConfirmation'")));
         // The refusal at approval ends the stored attempt with the reason; it is in the school audit.
         var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
-        w.Owners.PreviewHook = () => throw new ConflictException("RESOURCE_UNAVAILABLE");
+        w.Owners.PreviewHook = () => throw new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         var error = await Business.ThrowsBusinessAsync(() =>
             service.ApproveAsync(
                 w.School,
@@ -116,7 +116,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
                 default
             )
         );
-        Assert.Equal("RESOURCE_UNAVAILABLE", error.Code);
+        Assert.Equal("RESOURCE_UNAVAILABLE", error.Reason.Code);
         Assert.Equal(
             2L,
             await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='Rejected' AND error_code='RESOURCE_UNAVAILABLE'"))

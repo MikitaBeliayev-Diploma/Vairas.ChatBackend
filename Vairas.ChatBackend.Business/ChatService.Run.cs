@@ -19,7 +19,7 @@ public sealed partial class ChatService
         ChatRules.Text(request.Text);
         if (request.SchoolId is Guid specified && specified != school)
         {
-            throw ChatErrors.Missing();
+            throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
         (actor, var access) = await Admission(school, actor, ct);
@@ -33,7 +33,7 @@ public sealed partial class ChatService
             var c = await Conversation(session, conversation, actor, access, ct);
             if (c.Status != ConversationStatus.Open)
             {
-                throw ChatErrors.Conflict("CONVERSATION_ARCHIVED");
+                throw new ConflictException(FailureReasons.ConversationArchived);
             }
 
             await RecoverExpired(session, conversation, ct);
@@ -45,13 +45,13 @@ public sealed partial class ChatService
             {
                 if (prior.Content != request.Text)
                 {
-                    throw ChatErrors.Conflict("IDEMPOTENCY_KEY_REUSED");
+                    throw new ConflictException(FailureReasons.IdempotencyKeyReused);
                 }
 
                 var run = await session.FindAsync<AssistantRun>(
                     r => r.ConversationId == conversation && r.TriggerMessageId == prior.Id,
                     ct
-                ) ?? throw ChatErrors.Dependency("RUN_STATE_INVALID");
+                ) ?? throw new ServiceUnavailableException(FailureReasons.RunStateInvalid);
                 var replay = await Reply(session, conversation, run, ct);
                 await session.CommitAsync(ct);
                 return replay;
@@ -70,11 +70,12 @@ public sealed partial class ChatService
                 is not null
             )
             {
-                throw ChatErrors.Conflict("RUN_IN_PROGRESS");
+                throw new ConflictException(FailureReasons.RunInProgress);
             }
 
             RequireModel();
-            deployment = await session.ModelAsync(ct) ?? throw ChatErrors.Dependency("MODEL_NOT_CONFIGURED");
+            deployment = await session.ModelAsync(ct)
+                ?? throw new ServiceUnavailableException(FailureReasons.ModelNotConfigured);
             var previous = await session.ListAsync<ChatMessage>(
                 m => m.ConversationId == conversation && m.Role == MessageRole.User,
                 ct,
@@ -181,7 +182,7 @@ public sealed partial class ChatService
                 {
                     if (string.IsNullOrWhiteSpace(turn.Text) || Encoding.UTF8.GetByteCount(turn.Text) > 32768)
                     {
-                        throw ChatErrors.Dependency("MODEL_RESPONSE_INVALID");
+                        throw new ServiceUnavailableException(FailureReasons.ModelResponseInvalid);
                     }
 
                     (actor, access) = await Admission(school, actor, deadline.Token);
@@ -191,7 +192,7 @@ public sealed partial class ChatService
                     var running = await CurrentRun(finish, conversation, runId, deadline.Token);
                     if ((await finish.ModelAsync(deadline.Token))?.Id != deployment.Id)
                     {
-                        throw ChatErrors.Dependency("MODEL_DISABLED");
+                        throw new ServiceUnavailableException(FailureReasons.ModelDisabled);
                     }
 
                     var latest = (
@@ -231,7 +232,7 @@ public sealed partial class ChatService
                     || turn.Calls.Any(c => string.IsNullOrWhiteSpace(c.Id))
                 )
                 {
-                    throw ChatErrors.Invalid("TOOL_LIMIT_EXCEEDED");
+                    throw new BadRequestException(FailureReasons.ToolLimitExceeded);
                 }
 
                 history.Add(new("assistant", null, turn.Calls));
@@ -247,7 +248,7 @@ public sealed partial class ChatService
                     {
                         arguments = ToolCatalog.Normalize(call.Name, call.Arguments, school, zone);
                     }
-                    catch (BusinessException refused) when (Explainable(refused))
+                    catch (VairasBaseException refused) when (Explainable(refused))
                     {
                         // A change asked for with arguments the assistant may not use (another school, a malformed value) is a refused attempt too.
                         if (definition.Preview && call.Arguments.ValueKind == JsonValueKind.Object)
@@ -259,7 +260,7 @@ public sealed partial class ChatService
                                 ++toolSequence,
                                 call.Name,
                                 call.Arguments,
-                                refused.Code,
+                                refused.Reason.Code,
                                 actor,
                                 deadline.Token
                             );
@@ -270,13 +271,13 @@ public sealed partial class ChatService
                     }
                     if (definition.Preview && previewCreated)
                     {
-                        throw ChatErrors.Invalid("PREVIEW_LIMIT_EXCEEDED");
+                        throw new BadRequestException(FailureReasons.PreviewLimitExceeded);
                     }
 
                     (actor, access) = await Admission(school, actor, deadline.Token);
                     if (!access.Allowed)
                     {
-                        throw ChatErrors.Missing();
+                        throw new NotFoundException(FailureReasons.ResourceNotAvailable);
                     }
 
                     if (definition.Preview)
@@ -286,7 +287,7 @@ public sealed partial class ChatService
                         {
                             owner = await owners.PreviewAsync(call.Name, arguments, school, actor, deadline.Token);
                         }
-                        catch (BusinessException refused) when (Explainable(refused))
+                        catch (VairasBaseException refused) when (Explainable(refused))
                         {
                             await RejectedPreview(
                                 school,
@@ -295,7 +296,7 @@ public sealed partial class ChatService
                                 ++toolSequence,
                                 call.Name,
                                 arguments,
-                                refused.Code,
+                                refused.Reason.Code,
                                 actor,
                                 deadline.Token
                             );
@@ -331,7 +332,7 @@ public sealed partial class ChatService
                                 deadline.Token
                             );
                         }
-                        catch (BusinessException refused) when (Explainable(refused))
+                        catch (VairasBaseException refused) when (Explainable(refused))
                         {
                             history.Add(new("tool", Refusal(refused).GetRawText(), CallId: call.Id));
                             continue;
@@ -339,24 +340,24 @@ public sealed partial class ChatService
                     }
                     if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768)
                     {
-                        throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
+                        throw new ServiceUnavailableException(FailureReasons.ToolResultTooLarge);
                     }
 
                     history.Add(new("tool", SchoolTime.ForModel(zone, result).GetRawText(), CallId: call.Id));
                 }
             }
-            throw ChatErrors.Invalid("TOOL_LIMIT_EXCEEDED");
+            throw new BadRequestException(FailureReasons.ToolLimitExceeded);
         }
         catch (Exception exception)
         {
-            var code =
-                exception is BusinessException chat ? chat.Code
+            var reason =
+                exception is VairasBaseException chat ? chat.Reason
                 : exception is OperationCanceledException
-                    ? ct.IsCancellationRequested ? "REQUEST_CANCELLED"
-                        : "RUN_TIMEOUT"
-                : "MODEL_FAILURE";
-            await FailRun(school, conversation, runId, actor.UserId, code);
-            if (exception is BusinessException)
+                    ? ct.IsCancellationRequested ? FailureReasons.RequestCancelled
+                        : FailureReasons.RunTimeout
+                : FailureReasons.ModelFailure;
+            await FailRun(school, conversation, runId, actor.UserId, reason.Code);
+            if (exception is VairasBaseException)
             {
                 throw;
             }
@@ -366,12 +367,12 @@ public sealed partial class ChatService
                 throw;
             }
 
-            throw ChatErrors.Dependency(code);
+            throw new ServiceUnavailableException(reason);
         }
     }
 
     /// <summary>Refusals a person can understand and act on: invalid input, a denied or missing resource, a conflict, a broken rule.</summary>
-    private static bool Explainable(BusinessException e) =>
+    private static bool Explainable(VairasBaseException e) =>
         e
             is BadRequestException
                 or ForbiddenException
@@ -379,12 +380,12 @@ public sealed partial class ChatService
                 or ConflictException
                 or UnprocessableEntityException;
 
-    private static JsonElement Refusal(BusinessException e) =>
+    private static JsonElement Refusal(VairasBaseException e) =>
         Wire.Element(
             new
             {
                 refused = true,
-                code = e.Code,
+                code = e.Reason.Code,
                 instruction = "The action was not carried out. Tell the person the reason in plain words using this code, or ask for the missing detail. Do not repeat the call with invented values.",
             }
         );
@@ -393,17 +394,17 @@ public sealed partial class ChatService
     {
         if (Options.EmergencyDisabled || !model.Enabled)
         {
-            throw ChatErrors.Dependency("MODEL_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.ModelDisabled);
         }
     }
 
     private async Task<AssistantRun> CurrentRun(IChatSession session, Guid conversation, Guid run, CancellationToken ct)
     {
         var current = await session.FindAsync<AssistantRun>(r => r.ConversationId == conversation && r.Id == run, ct)
-            ?? throw ChatErrors.Missing();
+            ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         if (current.Status != RunStatus.Running || current.DeadlineAt <= Now)
         {
-            throw ChatErrors.Conflict("RUN_CLOSED");
+            throw new ConflictException(FailureReasons.RunClosed);
         }
 
         return current;
@@ -423,7 +424,7 @@ public sealed partial class ChatService
         await CurrentRun(session, conversation, run, ct);
         if (await session.ModelAsync(ct) is null)
         {
-            throw ChatErrors.Dependency("MODEL_DISABLED");
+            throw new ServiceUnavailableException(FailureReasons.ModelDisabled);
         }
     }
 
@@ -436,13 +437,17 @@ public sealed partial class ChatService
     {
         if (run.Status != RunStatus.Completed)
         {
-            throw ChatErrors.Conflict(ChatRules.Active(run.Status) ? "RUN_IN_PROGRESS" : run.ErrorCode ?? "RUN_FAILED");
+            throw new ConflictException(
+                ChatRules.Active(run.Status) ? FailureReasons.RunInProgress
+                : run.ErrorCode is null ? FailureReasons.RunFailed
+                : FailureReasons.OfClosedRun(run.ErrorCode)
+            );
         }
 
         var message = await session.FindAsync<ChatMessage>(
             m => m.ConversationId == conversation && m.Id == run.ResponseMessageId,
             ct
-        ) ?? throw ChatErrors.Dependency("RUN_STATE_INVALID");
+        ) ?? throw new ServiceUnavailableException(FailureReasons.RunStateInvalid);
         var preview = (
             await session.ListAsync<ToolInvocation>(i => i.RunId == run.Id && i.Effect == ToolEffect.Write, ct)
         ).SingleOrDefault(i => !RefusedAtPreview(i));
@@ -495,7 +500,7 @@ public sealed partial class ChatService
         {
             result = await owners.ReadToolAsync(name, arguments, school, actor, ct);
         }
-        catch (BusinessException refused) when (Explainable(refused))
+        catch (VairasBaseException refused) when (Explainable(refused))
         {
             await using var close = await store.OpenAsync(school, actor.UserId, true, ct);
             if (
@@ -504,7 +509,7 @@ public sealed partial class ChatService
             )
             {
                 open.Status = InvocationStatus.Rejected;
-                open.ErrorCode = refused.Code;
+                open.ErrorCode = refused.Reason.Code;
                 open.FinishedAt = After(open.StartedAt ?? open.CreatedAt);
                 open.Revision++;
                 await close.CommitAsync(ct);
@@ -513,7 +518,7 @@ public sealed partial class ChatService
         }
         if (Encoding.UTF8.GetByteCount(result.GetRawText()) > 32768)
         {
-            throw ChatErrors.Dependency("TOOL_RESULT_TOO_LARGE");
+            throw new ServiceUnavailableException(FailureReasons.ToolResultTooLarge);
         }
 
         await using (var finish = await store.OpenAsync(school, actor.UserId, true, ct))
@@ -521,10 +526,10 @@ public sealed partial class ChatService
             RequireModel();
             await CurrentRun(finish, conversation, runId, ct);
             var tool = await finish.FindAsync<ToolInvocation>(t => t.Id == invocation, ct)
-                ?? throw ChatErrors.Missing();
+                ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
             if (tool.Status != InvocationStatus.Executing)
             {
-                throw ChatErrors.Conflict("RUN_CLOSED");
+                throw new ConflictException(FailureReasons.RunClosed);
             }
 
             tool.Status = InvocationStatus.Succeeded;

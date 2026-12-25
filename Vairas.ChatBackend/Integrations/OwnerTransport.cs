@@ -41,12 +41,12 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
             {
                 throw (int)response.StatusCode switch
                 {
-                    401 => new UnauthorizedException("SESSION_INVALID"),
-                    403 when !concealForbidden => new ForbiddenException("PROFILE_INACTIVE"),
-                    403 or 404 => ChatErrors.Missing(),
-                    409 => ChatErrors.Conflict("OWNER_CONFLICT"),
-                    400 or 422 => new UnprocessableEntityException("OWNER_INPUT_REJECTED"),
-                    _ => ChatErrors.Dependency(),
+                    401 => new UnauthorizedException(FailureReasons.SessionInvalid),
+                    403 when !concealForbidden => new ForbiddenException(FailureReasons.ProfileInactive),
+                    403 or 404 => new NotFoundException(FailureReasons.ResourceNotAvailable),
+                    409 => new ConflictException(FailureReasons.OwnerConflict),
+                    400 or 422 => new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
+                    _ => new ServiceUnavailableException(FailureReasons.DependencyUnavailable),
                 };
             }
 
@@ -61,7 +61,7 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
             {
                 if (bytes.Length + length > 524288)
                 {
-                    throw ChatErrors.Dependency("OWNER_RESPONSE_TOO_LARGE");
+                    throw new ServiceUnavailableException(FailureReasons.OwnerResponseTooLarge);
                 }
 
                 await bytes.WriteAsync(buffer.AsMemory(0, length), ct);
@@ -72,15 +72,15 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw ChatErrors.Dependency("OWNER_TIMEOUT");
+            throw new ServiceUnavailableException(FailureReasons.OwnerTimeout);
         }
         catch (HttpRequestException)
         {
-            throw ChatErrors.Dependency("OWNER_UNAVAILABLE");
+            throw new ServiceUnavailableException(FailureReasons.OwnerUnavailable);
         }
         catch (JsonException)
         {
-            throw ChatErrors.Dependency("OWNER_RESPONSE_INVALID");
+            throw new ServiceUnavailableException(FailureReasons.OwnerResponseInvalid);
         }
     }
 
@@ -91,7 +91,7 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
             var properties = element.EnumerateObject().ToArray();
             if (properties.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != properties.Length)
             {
-                throw ChatErrors.Dependency("OWNER_RESPONSE_INVALID");
+                throw new ServiceUnavailableException(FailureReasons.OwnerResponseInvalid);
             }
 
             foreach (var property in properties)
