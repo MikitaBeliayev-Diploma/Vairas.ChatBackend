@@ -22,15 +22,12 @@ public sealed partial class ChatService
         (actor, var access) = await Admission(school, actor, ct);
         await using var session = await store.OpenAsync(school, actor.UserId, true, ct);
         var tool = await Preview(session, preview, actor, access, ct);
-        if (tool.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed))
+        if (!tool.AwaitsDecision)
         {
             return;
         }
 
-        tool.Status = InvocationStatus.Rejected;
-        tool.ErrorCode = code;
-        tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt);
-        tool.Revision++;
+        tool.Reject(code, Now);
         await session.CommitAsync(ct);
     }
 
@@ -52,6 +49,7 @@ public sealed partial class ChatService
         await CurrentRun(session, conversation, runId, ct);
         var id = Guid.NewGuid();
         var created = Now;
+        var finished = Now;
         var envelope = Wire.Element(
             new
             {
@@ -88,7 +86,7 @@ public sealed partial class ChatService
                 Status = InvocationStatus.Rejected,
                 ErrorCode = code,
                 CreatedAt = created,
-                FinishedAt = After(created),
+                FinishedAt = finished < created ? created : finished,
             }
         );
         Fresh(actor, access);
@@ -145,10 +143,7 @@ public sealed partial class ChatService
             )
         )
         {
-            old.Status = InvocationStatus.Cancelled;
-            old.ErrorCode = "PREVIEW_SUPERSEDED";
-            old.FinishedAt = After(old.StartedAt ?? old.CreatedAt);
-            old.Revision++;
+            old.Cancel(FailureReasons.PreviewSuperseded.Code, Now);
         }
         await session.FlushAsync(ct);
         var id = Guid.NewGuid();
@@ -248,11 +243,9 @@ public sealed partial class ChatService
             throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         }
 
-        if (tool.ExpiresAt <= Now && tool.Status is InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed)
+        if (tool.ExpiresAt <= Now && tool.AwaitsDecision)
         {
-            tool.Status = InvocationStatus.Expired;
-            tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt);
-            tool.Revision++;
+            tool.Expire(Now);
         }
         return tool;
     }
@@ -336,7 +329,7 @@ public sealed partial class ChatService
             || ChatRules.Hash(current.Display) != ChatRules.Hash(saved.GetProperty("displayedPreview"))
         )
         {
-            await RefuseStored(school, preview, "PREVIEW_STALE", actor, ct);
+            await RefuseStored(school, preview, FailureReasons.PreviewStale.Code, actor, ct);
             throw new ConflictException(FailureReasons.PreviewStale);
         }
         (actor, access) = await Admission(school, actor, ct);
@@ -371,8 +364,7 @@ public sealed partial class ChatService
         };
         session.Add(confirmation);
         await session.FlushAsync(ct);
-        tool.Status = InvocationStatus.Confirmed;
-        tool.Revision++;
+        tool.Confirm();
         Fresh(actor, access);
         await session.CommitAsync(ct);
         return new(preview, preview, operation, confirmation.ConfirmedAt, tool.ExpiresAt!.Value);

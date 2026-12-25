@@ -89,7 +89,7 @@ public sealed partial class ChatService
                 throw new ConflictException(FailureReasons.PreviewNotExecutable);
             }
 
-            if (snapshot.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed))
+            if (!snapshot.AwaitsDecision)
             {
                 return ExecutionDto(snapshot);
             }
@@ -123,7 +123,7 @@ public sealed partial class ChatService
             || ChatRules.Hash(current.Display) != ChatRules.Hash(saved.GetProperty("displayedPreview"))
         )
         {
-            await RefuseStored(school, preview, "PREVIEW_STALE", actor, ct);
+            await RefuseStored(school, preview, FailureReasons.PreviewStale.Code, actor, ct);
             throw new ConflictException(FailureReasons.PreviewStale);
         }
         (actor, access) = await Admission(school, actor, ct);
@@ -132,7 +132,7 @@ public sealed partial class ChatService
         {
             var tool = await Preview(session, preview, actor, access, ct);
             var conversation = await session.FindAsync<Conversation>(c => c.Id == tool.ConversationId, ct);
-            if (conversation?.Status != ConversationStatus.Open)
+            if (conversation?.IsOpen != true)
             {
                 throw new ConflictException(FailureReasons.ConversationArchived);
             }
@@ -142,7 +142,7 @@ public sealed partial class ChatService
                 throw new ConflictException(FailureReasons.PreviewNotExecutable);
             }
 
-            if (tool.Status is not (InvocationStatus.AwaitingConfirmation or InvocationStatus.Confirmed))
+            if (!tool.AwaitsDecision)
             {
                 return ExecutionDto(tool);
             }
@@ -185,13 +185,10 @@ public sealed partial class ChatService
                     }
                 );
                 await session.FlushAsync(ct);
-                tool.Status = InvocationStatus.Confirmed;
-                tool.Revision++;
+                tool.Confirm();
                 await session.FlushAsync(ct);
             }
-            tool.Status = InvocationStatus.Executing;
-            tool.StartedAt = After(tool.CreatedAt);
-            tool.Revision++;
+            tool.Start(Now);
             action = FrozenAction(tool);
             Fresh(actor, access);
             await session.CommitAsync(ct);
@@ -205,7 +202,7 @@ public sealed partial class ChatService
         }
         catch (Exception)
         {
-            receipt = new(operation, "Unknown", Code: "EXECUTION_OUTCOME_UNKNOWN");
+            receipt = new(operation, "Unknown", Code: FailureReasons.ExecutionOutcomeUnknown.Code);
         }
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var savedReceipt = await SaveExecutionResult(action, receipt, cleanup.Token);
@@ -232,13 +229,13 @@ public sealed partial class ChatService
                 && (receipt.LessonId is null || receipt.LessonId == Guid.Empty || receipt.Version is null or < 1)
         )
         {
-            receipt = new(b.OperationId, "Unknown", Code: "EXECUTION_OUTCOME_UNKNOWN");
+            receipt = new(b.OperationId, "Unknown", Code: FailureReasons.ExecutionOutcomeUnknown.Code);
         }
 
         await using var session = await store.OpenAsync(b.SchoolId, b.UserId, true, ct);
         var tool = await session.FindAsync<ToolInvocation>(i => i.Id == b.PreviewId, ct)
             ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
-        if (tool.Status is not (InvocationStatus.Executing or InvocationStatus.Unknown))
+        if (!tool.IsUnderway)
         {
             return ExecutionDto(tool);
         }
@@ -248,17 +245,18 @@ public sealed partial class ChatService
             return ExecutionDto(tool);
         }
 
-        tool.Status = receipt.Status switch
-        {
-            "Committed" => InvocationStatus.Succeeded,
-            "Rejected" => InvocationStatus.Rejected,
-            _ => InvocationStatus.Unknown,
-        };
-        tool.ErrorCode = receipt.Code;
-        tool.ResultReference = receipt.LessonId?.ToString("D");
-        tool.ResultSummary = JsonSerializer.Serialize(receipt, LessonActions.Json);
-        tool.FinishedAt = receipt.Status == "Unknown" ? null : After(tool.StartedAt ?? tool.CreatedAt);
-        tool.Revision++;
+        tool.RecordOutcome(
+            receipt.Status switch
+            {
+                "Committed" => InvocationStatus.Succeeded,
+                "Rejected" => InvocationStatus.Rejected,
+                _ => InvocationStatus.Unknown,
+            },
+            receipt.Code,
+            receipt.LessonId?.ToString("D"),
+            JsonSerializer.Serialize(receipt, LessonActions.Json),
+            Now
+        );
         await session.CommitAsync(ct);
         return receipt;
     }
@@ -272,11 +270,7 @@ public sealed partial class ChatService
             i => i.Id == b.PreviewId && i.ConversationId == b.ConversationId,
             ct
         );
-        if (
-            tool is null
-            || tool.Status is not (InvocationStatus.Executing or InvocationStatus.Unknown)
-            || FrozenAction(tool).Binding != b
-        )
+        if (tool is null || !tool.IsUnderway || FrozenAction(tool).Binding != b)
         {
             return new(false);
         }
@@ -298,11 +292,7 @@ public sealed partial class ChatService
         // Recovery may settle an existing command after revocation/expiry, but can never create one.
         if (
             !query.Reconcile
-            && (
-                !Options.ConfirmedLessonActionsEnabled
-                || conversation.Status != ConversationStatus.Open
-                || tool.ExpiresAt <= Now
-            )
+            && (!Options.ConfirmedLessonActionsEnabled || !conversation.IsOpen || tool.ExpiresAt <= Now)
         )
         {
             return new(false);
@@ -326,7 +316,7 @@ public sealed partial class ChatService
                 await using (var session = await store.OpenAsync(location.SchoolId, location.UserId, true, ct))
                 {
                     var tool = await session.FindAsync<ToolInvocation>(i => i.Id == location.PreviewId, ct);
-                    if (tool is null || tool.Status is not (InvocationStatus.Executing or InvocationStatus.Unknown))
+                    if (tool is null || !tool.IsUnderway)
                     {
                         continue;
                     }
@@ -337,8 +327,7 @@ public sealed partial class ChatService
                     }
 
                     action = FrozenAction(tool);
-                    tool.RecoveryAfter = Now.AddSeconds(30);
-                    tool.Revision++;
+                    tool.PostponeRecovery(Now.AddSeconds(30));
                     await session.CommitAsync(ct);
                 }
                 var receipt = await actions.ResolveAsync(action, ct);

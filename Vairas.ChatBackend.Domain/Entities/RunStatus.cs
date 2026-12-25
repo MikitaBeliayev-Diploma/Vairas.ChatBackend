@@ -1,4 +1,4 @@
-namespace Vairas.ChatBackend.Domain;
+namespace Vairas.ChatBackend.Domain.Entities;
 
 public enum RunStatus
 {

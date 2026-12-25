@@ -34,7 +34,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
         foreach (var (type, table) in tables)
         {
             var e = model.Entity(type).ToTable(table);
-            foreach (var property in type.GetProperties())
+            foreach (var property in type.GetProperties().Where(p => p.CanWrite))
             {
                 var p = e.Property(property.Name)
                     .HasColumnName(

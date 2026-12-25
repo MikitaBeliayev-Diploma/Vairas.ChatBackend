@@ -12,19 +12,18 @@ public sealed partial class ChatService(
     ILessonActionDispatcher? actions = null
 )
 {
+    /// <summary>The states nothing changes a tool call from; a query needs them as a list.</summary>
+    private static readonly InvocationStatus[] Finished =
+    [
+        InvocationStatus.Succeeded,
+        InvocationStatus.Rejected,
+        InvocationStatus.Failed,
+        InvocationStatus.Expired,
+        InvocationStatus.Cancelled,
+    ];
+
     private ChatOptions Options => settings.Current;
     private DateTimeOffset Now => ChatRules.Instant(clock.GetUtcNow());
-
-    /// <summary>
-    /// The current time, but never earlier than <paramref name="floor"/>. A wall clock can step back by a fraction of a
-    /// second (time synchronisation of a virtual machine); a start or finish stamp earlier than the stamp before it
-    /// would break the stored time order and fail the whole request.
-    /// </summary>
-    private DateTimeOffset After(DateTimeOffset floor)
-    {
-        var now = Now;
-        return now < floor ? floor : now;
-    }
 
     private async Task<(ChatActor Actor, SchoolAccess Access)> Admission(
         Guid school,
@@ -69,9 +68,9 @@ public sealed partial class ChatService(
             ?? throw new NotFoundException(FailureReasons.ResourceNotAvailable);
         if (!access.Allowed || conversation.AccessStamp != access.AccessStamp)
         {
-            if (conversation.Status == ConversationStatus.Open)
+            if (conversation.IsOpen)
             {
-                await Close(session, conversation, "ACCESS_CHANGED", ct);
+                await Close(session, conversation, FailureReasons.AccessChanged.Code, ct);
                 await session.CommitAsync(ct);
             }
             throw new NotFoundException(FailureReasons.ResourceNotAvailable);
@@ -83,28 +82,13 @@ public sealed partial class ChatService(
     {
         foreach (
             var invocation in await session.ListAsync<ToolInvocation>(
-                i => i.ConversationId == conversation.Id && !ChatRules.TerminalInvocations.Contains(i.Status),
+                i => i.ConversationId == conversation.Id && !Finished.Contains(i.Status),
                 ct,
                 1000
             )
         )
         {
-            if (invocation.Status == InvocationStatus.Unknown)
-            {
-                continue;
-            }
-
-            invocation.Status =
-                invocation.Effect == ToolEffect.Write && invocation.Status == InvocationStatus.Executing
-                    ? InvocationStatus.Unknown
-                : invocation.Status == InvocationStatus.Executing ? InvocationStatus.Failed
-                : InvocationStatus.Cancelled;
-            invocation.ErrorCode = reason;
-            invocation.FinishedAt =
-                invocation.Status == InvocationStatus.Unknown
-                    ? null
-                    : After(invocation.StartedAt ?? invocation.CreatedAt);
-            invocation.Revision++;
+            invocation.Abandon(reason, Now);
         }
         foreach (
             var run in await session.ListAsync<AssistantRun>(
@@ -119,15 +103,10 @@ public sealed partial class ChatService(
             )
         )
         {
-            run.Status = RunStatus.Cancelled;
-            run.ErrorCode = reason;
-            run.FinishedAt = After(run.StartedAt ?? run.CreatedAt);
-            run.Revision++;
+            run.Cancel(reason, Now);
         }
         await session.FlushAsync(ct);
-        conversation.Status = ConversationStatus.Archived;
-        conversation.ArchivedAt = After(conversation.CreatedAt);
-        conversation.Revision++;
+        conversation.Archive(Now);
     }
 
     private async Task RecoverExpired(IChatSession session, Guid conversation, CancellationToken ct)
@@ -144,30 +123,14 @@ public sealed partial class ChatService(
         {
             foreach (
                 var tool in await session.ListAsync<ToolInvocation>(
-                    i => i.RunId == run.Id && !ChatRules.TerminalInvocations.Contains(i.Status),
+                    i => i.RunId == run.Id && !Finished.Contains(i.Status),
                     ct
                 )
             )
             {
-                if (tool.Status == InvocationStatus.Unknown)
-                {
-                    continue;
-                }
-
-                tool.Status =
-                    tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing
-                        ? InvocationStatus.Unknown
-                    : tool.Effect == ToolEffect.Write ? InvocationStatus.Cancelled
-                    : InvocationStatus.Failed;
-                tool.ErrorCode = "RUN_INTERRUPTED";
-                tool.FinishedAt =
-                    tool.Status == InvocationStatus.Unknown ? null : After(tool.StartedAt ?? tool.CreatedAt);
-                tool.Revision++;
+                tool.Interrupt(FailureReasons.RunInterrupted.Code, Now);
             }
-            run.Status = RunStatus.Failed;
-            run.ErrorCode = "RUN_INTERRUPTED";
-            run.FinishedAt = After(run.StartedAt ?? run.CreatedAt);
-            run.Revision++;
+            run.Fail(FailureReasons.RunInterrupted.Code, Now);
         }
         await ExpirePreviews(session, conversation, ct);
         await session.FlushAsync(ct);
@@ -186,9 +149,7 @@ public sealed partial class ChatService(
             )
         )
         {
-            tool.Status = InvocationStatus.Expired;
-            tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt);
-            tool.Revision++;
+            tool.Expire(Now);
         }
     }
 
@@ -338,9 +299,9 @@ public sealed partial class ChatService(
         (actor, var access) = await Admission(school, actor, ct);
         await using var session = await store.OpenAsync(school, actor.UserId, true, ct);
         var c = await Conversation(session, conversation, actor, access, ct);
-        if (c.Status == ConversationStatus.Archived)
+        if (!c.IsOpen)
         {
-            if (c.ArchiveRequestId != operation || c.ArchiveExpectedRevision != request.ExpectedRevision)
+            if (!c.WasArchivedBy(operation, request.ExpectedRevision))
             {
                 throw new ConflictException(FailureReasons.IdempotencyKeyReused);
             }
@@ -363,9 +324,8 @@ public sealed partial class ChatService(
             throw new ConflictException(FailureReasons.IdempotencyKeyReused);
         }
 
-        await Close(session, c, "CONVERSATION_ARCHIVED", ct);
-        c.ArchiveRequestId = operation;
-        c.ArchiveExpectedRevision = request.ExpectedRevision;
+        await Close(session, c, FailureReasons.ConversationArchived.Code, ct);
+        c.RememberArchiveRequest(operation, request.ExpectedRevision);
         Fresh(actor, access);
         await session.CommitAsync(ct);
         return SessionDto(c);

@@ -194,7 +194,7 @@ public sealed class HttpTests
 
         using var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Empty(factory.World.Store.Rows<Vairas.ChatBackend.Domain.ActionConfirmation>());
+        Assert.Empty(factory.World.Store.Rows<ActionConfirmation>());
     }
 
     [Theory]

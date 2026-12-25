@@ -31,7 +31,7 @@ public sealed partial class ChatService
         await using (var session = await store.OpenAsync(school, actor.UserId, true, ct))
         {
             var c = await Conversation(session, conversation, actor, access, ct);
-            if (c.Status != ConversationStatus.Open)
+            if (!c.IsOpen)
             {
                 throw new ConflictException(FailureReasons.ConversationArchived);
             }
@@ -126,9 +126,7 @@ public sealed partial class ChatService
             };
             session.Add(created);
             await session.FlushAsync(ct);
-            created.Status = RunStatus.Running;
-            created.StartedAt = After(created.CreatedAt);
-            created.Revision++;
+            created.Start(Now);
             runId = created.Id;
             Fresh(actor, access);
             await session.CommitAsync(ct);
@@ -215,12 +213,12 @@ public sealed partial class ChatService
                     };
                     finish.Add(response);
                     await finish.FlushAsync(deadline.Token);
-                    running.ResponseMessageId = response.Id;
-                    running.Status = RunStatus.Completed;
-                    running.FinishedAt = After(running.StartedAt ?? running.CreatedAt);
-                    running.Revision++;
-                    running.InputTokens = inputKnown ? inputTokens : null;
-                    running.OutputTokens = outputKnown ? outputTokens : null;
+                    running.Complete(
+                        response.Id,
+                        inputKnown ? inputTokens : null,
+                        outputKnown ? outputTokens : null,
+                        Now
+                    );
                     var reply = await Reply(finish, conversation, running, deadline.Token);
                     Fresh(actor, access);
                     await finish.CommitAsync(deadline.Token);
@@ -438,7 +436,7 @@ public sealed partial class ChatService
         if (run.Status != RunStatus.Completed)
         {
             throw new ConflictException(
-                ChatRules.Active(run.Status) ? FailureReasons.RunInProgress
+                run.IsActive ? FailureReasons.RunInProgress
                 : run.ErrorCode is null ? FailureReasons.RunFailed
                 : FailureReasons.OfClosedRun(run.ErrorCode)
             );
@@ -489,9 +487,7 @@ public sealed partial class ChatService
             };
             session.Add(tool);
             await session.FlushAsync(ct);
-            tool.Status = InvocationStatus.Executing;
-            tool.StartedAt = After(tool.CreatedAt);
-            tool.Revision++;
+            tool.Start(Now);
             invocation = tool.Id;
             await session.CommitAsync(ct);
         }
@@ -508,10 +504,7 @@ public sealed partial class ChatService
                 { Status: InvocationStatus.Executing } open
             )
             {
-                open.Status = InvocationStatus.Rejected;
-                open.ErrorCode = refused.Reason.Code;
-                open.FinishedAt = After(open.StartedAt ?? open.CreatedAt);
-                open.Revision++;
+                open.Reject(refused.Reason.Code, Now);
                 await close.CommitAsync(ct);
             }
             throw;
@@ -532,9 +525,7 @@ public sealed partial class ChatService
                 throw new ConflictException(FailureReasons.RunClosed);
             }
 
-            tool.Status = InvocationStatus.Succeeded;
-            tool.FinishedAt = After(tool.StartedAt ?? tool.CreatedAt);
-            tool.Revision++;
+            tool.Succeed(Now);
             // Owner facts are transient model context; they are not retained as tool-result history.
             await finish.CommitAsync(ct);
         }
@@ -551,37 +542,21 @@ public sealed partial class ChatService
                 r => r.ConversationId == conversation && r.Id == runId,
                 cleanup.Token
             );
-            if (run is null || !ChatRules.Active(run.Status))
+            if (run is null || !run.IsActive)
             {
                 return;
             }
 
             foreach (
                 var tool in await session.ListAsync<ToolInvocation>(
-                    t => t.RunId == runId && !ChatRules.TerminalInvocations.Contains(t.Status),
+                    t => t.RunId == runId && !Finished.Contains(t.Status),
                     cleanup.Token
                 )
             )
             {
-                if (tool.Status == InvocationStatus.Unknown)
-                {
-                    continue;
-                }
-
-                tool.Status =
-                    tool.Effect == ToolEffect.Write && tool.Status == InvocationStatus.Executing
-                        ? InvocationStatus.Unknown
-                    : tool.Effect == ToolEffect.Read ? InvocationStatus.Failed
-                    : InvocationStatus.Cancelled;
-                tool.ErrorCode = code;
-                tool.FinishedAt =
-                    tool.Status == InvocationStatus.Unknown ? null : After(tool.StartedAt ?? tool.CreatedAt);
-                tool.Revision++;
+                tool.Interrupt(code, Now);
             }
-            run.Status = RunStatus.Failed;
-            run.ErrorCode = code;
-            run.FinishedAt = After(run.StartedAt ?? run.CreatedAt);
-            run.Revision++;
+            run.Fail(code, Now);
             await session.CommitAsync(cleanup.Token);
         }
         catch (Exception)
