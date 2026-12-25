@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Vairas.ChatBackend.Persistance.Migrations
+namespace Vairas.ChatBackend.Persistence.Migrations
 {
     /// <inheritdoc />
     public partial class ArchiveIdempotency : Migration

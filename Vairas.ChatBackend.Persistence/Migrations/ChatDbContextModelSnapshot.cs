@@ -2,22 +2,19 @@
 using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 
 #nullable disable
 
-namespace Vairas.ChatBackend.Persistance.Migrations
+namespace Vairas.ChatBackend.Persistence.Migrations
 {
     [DbContext(typeof(ChatDbContext))]
-    [Migration("20261124182450_ConfirmedLessonActions")]
-    partial class ConfirmedLessonActions
+    partial class ChatDbContextModelSnapshot : ModelSnapshot
     {
-        /// <inheritdoc />
-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+        protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder

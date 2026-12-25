@@ -1,5 +1,5 @@
 using System.Reflection;
-namespace Vairas.ChatBackend.Persistance.Migrations;
+namespace Vairas.ChatBackend.Persistence.Migrations;
 public static class Sql
 {
     public static string Read(string name)

@@ -2,19 +2,22 @@
 using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 
 #nullable disable
 
-namespace Vairas.ChatBackend.Persistance.Migrations
+namespace Vairas.ChatBackend.Persistence.Migrations
 {
     [DbContext(typeof(ChatDbContext))]
-    partial class ChatDbContextModelSnapshot : ModelSnapshot
+    [Migration("20261124162851_ArchiveIdempotency")]
+    partial class ArchiveIdempotency
     {
-        protected override void BuildModel(ModelBuilder modelBuilder)
+        /// <inheritdoc />
+        protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
@@ -237,11 +240,6 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("creation_request_id");
 
-                    b.Property<string>("ExecutionProfile")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("execution_profile");
-
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");
@@ -384,11 +382,6 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                     b.Property<string>("Preview")
                         .HasColumnType("jsonb")
                         .HasColumnName("preview");
-
-                    b.Property<DateTimeOffset?>("RecoveryAfter")
-                        .HasPrecision(6)
-                        .HasColumnType("timestamp(6) with time zone")
-                        .HasColumnName("recovery_after");
 
                     b.Property<string>("ResultReference")
                         .HasColumnType("text")

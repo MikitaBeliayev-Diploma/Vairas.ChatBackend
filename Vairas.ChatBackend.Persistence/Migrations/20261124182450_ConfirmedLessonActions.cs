@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore.Migrations;
-namespace Vairas.ChatBackend.Persistance.Migrations;
+namespace Vairas.ChatBackend.Persistence.Migrations;
 public partial class ConfirmedLessonActions : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Sql.Read("lesson-actions.sql"));

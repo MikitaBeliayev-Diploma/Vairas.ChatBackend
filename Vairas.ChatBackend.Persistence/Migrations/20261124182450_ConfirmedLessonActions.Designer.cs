@@ -6,15 +6,15 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 
 #nullable disable
 
-namespace Vairas.ChatBackend.Persistance.Migrations
+namespace Vairas.ChatBackend.Persistence.Migrations
 {
     [DbContext(typeof(ChatDbContext))]
-    [Migration("20261130150000_AuditActor")]
-    partial class AuditActor
+    [Migration("20261124182450_ConfirmedLessonActions")]
+    partial class ConfirmedLessonActions
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

@@ -23,7 +23,7 @@ Legacy profile confirmation validation (`validateExactProfileConfirmation`, requ
 
 | Требование | Свидетельство |
 |---|---|
-| Modern framework, layered architecture, ORM | ASP.NET Core 10, Domain/Business/Persistance/HTTP, EF Core/Npgsql |
+| Modern framework, layered architecture, ORM | ASP.NET Core 10, Domain/Business/Persistence/HTTP, EF Core/Npgsql |
 | State database | PostgreSQL migrations, six tables, native guards/RLS; [PG tests](../Vairas.ChatBackend.Tests/PostgresTests.cs) |
 | API / centralized errors / structured logs | OpenAPI + ProblemDetails Boundary + JSON console/OTel |
 | Unit coverage ≥70% business logic | Полные Domain и Business assemblies, unit-only collector, независимый floor в [verify.ps1](../scripts/verify.ps1) |

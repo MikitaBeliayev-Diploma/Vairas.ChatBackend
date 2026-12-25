@@ -6,15 +6,15 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 
 #nullable disable
 
-namespace Vairas.ChatBackend.Persistance.Migrations
+namespace Vairas.ChatBackend.Persistence.Migrations
 {
     [DbContext(typeof(ChatDbContext))]
-    [Migration("20261124160527_InitialChat")]
-    partial class InitialChat
+    [Migration("20261130150000_AuditActor")]
+    partial class AuditActor
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -218,6 +218,14 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                         .HasColumnType("text")
                         .HasColumnName("access_stamp");
 
+                    b.Property<long?>("ArchiveExpectedRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("archive_expected_revision");
+
+                    b.Property<Guid?>("ArchiveRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archive_request_id");
+
                     b.Property<DateTimeOffset?>("ArchivedAt")
                         .HasPrecision(6)
                         .HasColumnType("timestamp(6) with time zone")
@@ -231,6 +239,11 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                     b.Property<Guid>("CreationRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("creation_request_id");
+
+                    b.Property<string>("ExecutionProfile")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("execution_profile");
 
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid")
@@ -249,6 +262,9 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                         .HasColumnName("title");
 
                     b.HasKey("SchoolId", "Id");
+
+                    b.HasIndex("OwnerUserId", "ArchiveRequestId")
+                        .IsUnique();
 
                     b.HasIndex("OwnerUserId", "CreationRequestId")
                         .IsUnique();
@@ -371,6 +387,11 @@ namespace Vairas.ChatBackend.Persistance.Migrations
                     b.Property<string>("Preview")
                         .HasColumnType("jsonb")
                         .HasColumnName("preview");
+
+                    b.Property<DateTimeOffset?>("RecoveryAfter")
+                        .HasPrecision(6)
+                        .HasColumnType("timestamp(6) with time zone")
+                        .HasColumnName("recovery_after");
 
                     b.Property<string>("ResultReference")
                         .HasColumnType("text")

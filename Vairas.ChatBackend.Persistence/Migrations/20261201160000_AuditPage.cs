@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-namespace Vairas.ChatBackend.Persistance.Migrations;
+namespace Vairas.ChatBackend.Persistence.Migrations;
 [DbContext(typeof(ChatDbContext))]
 [Migration("20261201160000_AuditPage")]
 public partial class AuditPage : Migration

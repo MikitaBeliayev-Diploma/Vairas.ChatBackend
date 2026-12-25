@@ -39,7 +39,7 @@ try {
             dotnet restore Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj --nologo -v quiet;Check 'Service graph restore failed.'
             dotnet test Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj -c Release --no-restore --nologo -v quiet --logger 'trx;LogFileName=services.trx' --results-directory (Join-Path $run 'services');Check 'Real service scenarios failed.'
         } else {Write-Output 'Reusing unchanged passed real service scenarios.'}
-        dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistance --startup-project Vairas.ChatBackend --configuration Release --no-build;Check 'Chat model drift.'
+        dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistence --startup-project Vairas.ChatBackend --configuration Release --no-build;Check 'Chat model drift.'
     } finally {Pop-Location}
     py -3 Vairas.McpServer/scripts/import-contracts.py --write;Check 'Owner output contracts differ.'
     node Vairas.Gateway/scripts/check-contracts.cjs --write;Check 'Gateway catalogue refresh failed.'

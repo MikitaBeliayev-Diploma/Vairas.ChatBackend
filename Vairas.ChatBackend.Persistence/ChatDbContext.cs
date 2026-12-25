@@ -4,7 +4,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 using Npgsql.NameTranslation;
 using Vairas.ChatBackend.Domain;
 
-namespace Vairas.ChatBackend.Persistance;
+namespace Vairas.ChatBackend.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {

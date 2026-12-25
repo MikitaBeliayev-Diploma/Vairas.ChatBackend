@@ -13,7 +13,7 @@ try {
     dotnet restore Vairas.ChatBackend.slnx; CheckExit 'Restore or NuGet audit failed.'
     dotnet tool restore; CheckExit 'EF tool restore failed.'
     dotnet build Vairas.ChatBackend.slnx -c Release --no-restore; CheckExit 'Release build failed.'
-    dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistance --startup-project Vairas.ChatBackend --configuration Release --no-build
+    dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistence --startup-project Vairas.ChatBackend --configuration Release --no-build
     CheckExit 'EF model and migration drift.'
     dotnet test Vairas.ChatBackend.Tests -c Release --no-build --no-restore --filter Category=Unit --settings coverage.runsettings --collect:'XPlat Code Coverage' --logger 'trx;LogFileName=unit.trx' --results-directory (Join-Path $run 'unit')
     CheckExit 'Unit tests failed.'

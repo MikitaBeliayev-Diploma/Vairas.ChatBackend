@@ -3,7 +3,7 @@ WORKDIR /src
 COPY NuGet.Config Directory.Build.props global.json ./
 COPY Vairas.ChatBackend.Domain/ Vairas.ChatBackend.Domain/
 COPY Vairas.ChatBackend.Business/ Vairas.ChatBackend.Business/
-COPY Vairas.ChatBackend.Persistance/ Vairas.ChatBackend.Persistance/
+COPY Vairas.ChatBackend.Persistence/ Vairas.ChatBackend.Persistence/
 COPY Vairas.ChatBackend/ Vairas.ChatBackend/
 COPY database/ database/
 RUN dotnet restore Vairas.ChatBackend/Vairas.ChatBackend.csproj

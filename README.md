@@ -13,7 +13,7 @@ used in the e2e stack.
 | `Vairas.ChatBackend` | HTTP API: endpoints, `ChatApplication` composition root, `Configuration/Configure*`, owner/MCP/model adapters, startup commands |
 | `Vairas.ChatBackend.Business` | Chat service, run service, ports and contracts |
 | `Vairas.ChatBackend.Domain` | Conversation, run and preview entities |
-| `Vairas.ChatBackend.Persistance` | `ChatDbContext`, migrations, store |
+| `Vairas.ChatBackend.Persistence` | `ChatDbContext`, migrations, store |
 | `Vairas.ChatBackend.Tests` / `.ServiceTests` | Unit/PostgreSQL tests and multi-service HTTP scenarios |
 
 ## Dependencies

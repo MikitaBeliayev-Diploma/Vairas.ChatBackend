@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 
 namespace Vairas.ChatBackend.Startup;
 

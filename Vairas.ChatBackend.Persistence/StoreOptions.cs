@@ -6,7 +6,7 @@ using Npgsql;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Domain;
 
-namespace Vairas.ChatBackend.Persistance;
+namespace Vairas.ChatBackend.Persistence;
 
 public sealed class StoreOptions
 {

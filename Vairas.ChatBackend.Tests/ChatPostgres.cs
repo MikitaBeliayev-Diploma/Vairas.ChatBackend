@@ -3,7 +3,7 @@ using Npgsql;
 using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistance;
+using Vairas.ChatBackend.Persistence;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
