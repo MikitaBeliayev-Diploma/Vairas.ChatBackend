@@ -106,7 +106,10 @@ public sealed partial class ServiceSmokeTests
         async Task<JsonElement> Tool(string name, object arguments)
         {
             model.Turns.Enqueue(
-                new(null, [new(Guid.NewGuid().ToString(), name, Vairas.ChatBackend.Business.Wire.Element(arguments))])
+                new(
+                    null,
+                    [new(Guid.NewGuid().ToString(), name, Vairas.ChatBackend.Business.Services.Wire.Element(arguments))]
+                )
             );
             await Json(
                 gateway,

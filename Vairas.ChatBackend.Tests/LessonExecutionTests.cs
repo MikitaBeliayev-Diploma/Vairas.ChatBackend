@@ -1,6 +1,5 @@
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Business.Security.ConfirmedActions;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
@@ -10,7 +9,7 @@ public sealed class LessonExecutionTests
 {
     private static async Task<(
         TestWorld World,
-        ChatService Service,
+        ChatServices Service,
         LessonDispatcherFixture Dispatcher,
         PreviewResponse Preview
     )> Prepare(string kind = "Booking")
@@ -18,8 +17,13 @@ public sealed class LessonExecutionTests
         var w = new TestWorld();
         w.Settings.Current.ConfirmedLessonActionsEnabled = true;
         var dispatcher = new LessonDispatcherFixture();
-        var service = new ChatService(w.Store, w.Owners, w.Model, w.Settings, w.Clock, dispatcher);
-        var session = await service.CreateAsync(new(w.School, LessonActions.Profile), Guid.NewGuid(), w.Actor, default);
+        var service = w.WithDispatcher(dispatcher);
+        var session = await service.Conversations.CreateAsync(
+            new(w.School, LessonActions.Profile),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         var args =
             kind == "Booking"
                 ? w.Booking()
@@ -40,7 +44,7 @@ public sealed class LessonExecutionTests
                 [new("preview", kind == "Booking" ? "preview_lesson_booking" : "preview_lesson_rescheduling", args)]
             )
         );
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Prepare exact action"),
@@ -48,9 +52,9 @@ public sealed class LessonExecutionTests
             w.Actor,
             default
         );
-        var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        var preview = await service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
         dispatcher.Check = async action =>
-            Assert.True((await service.AuthorizeLessonAsync(new(action), default)).Allowed);
+            Assert.True((await service.Executions.AuthorizeAsync(new(action), default)).Allowed);
         return (w, service, dispatcher, preview);
     }
 
@@ -64,15 +68,20 @@ public sealed class LessonExecutionTests
         var results = await Task.WhenAll(
             Enumerable
                 .Range(0, 4)
-                .Select(_ => s.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default))
+                .Select(_ =>
+                    s.Executions.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default)
+                )
         );
-        var receipt = await s.ExecutionAsync(w.School, p.PreviewId, w.Actor, default);
+        var receipt = await s.Executions.GetAsync(w.School, p.PreviewId, w.Actor, default);
         Assert.Equal("Committed", receipt.Status);
         Assert.Equal(1, d.Dispatches);
         Assert.All(results, r => Assert.Equal(p.OperationId, r.OperationId));
-        Assert.Single(w.Store.Rows<ActionConfirmation>());
-        Assert.Equal(InvocationStatus.Succeeded, w.Store.Rows<ToolInvocation>().Single().Status);
-        Assert.Equal(receipt, await s.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default));
+        Assert.Single(w.Database.Rows<ActionConfirmation>());
+        Assert.Equal(InvocationStatus.Succeeded, w.Database.Rows<ToolInvocation>().Single().Status);
+        Assert.Equal(
+            receipt,
+            await s.Executions.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default)
+        );
         Assert.Equal(2, w.Model.Calls);
         Assert.All(w.Model.Prompts, prompt =>
             Assert.DoesNotContain(prompt, m => m.Calls?.Any(c => c.Name.StartsWith("create_")) == true)
@@ -117,7 +126,7 @@ public sealed class LessonExecutionTests
                 break;
         }
         await Business.ThrowsBusinessAsync(() =>
-            s.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, actor, default)
+            s.Executions.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, actor, default)
         );
         Assert.Equal(0, d.Dispatches);
     }
@@ -133,21 +142,28 @@ public sealed class LessonExecutionTests
         var approval = new ApprovalRequest(p.OperationId, p.ArgumentsFingerprint, true);
         Assert.Equal(
             "Unknown",
-            (await s.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default)).Status
+            (await s.Executions.ExecuteAsync(w.School, p.PreviewId, approval, p.OperationId, w.Actor, default)).Status
         );
-        var conversation = w.Store.Rows<Conversation>().Single();
-        await s.ArchiveAsync(w.School, conversation.Id, new(conversation.Revision), Guid.NewGuid(), w.Actor, default);
-        Assert.Equal(InvocationStatus.Unknown, w.Store.Rows<ToolInvocation>().Single().Status);
+        var conversation = w.Database.Rows<Conversation>().Single();
+        await s.Conversations.ArchiveAsync(
+            w.School,
+            conversation.Id,
+            new(conversation.Revision),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
+        Assert.Equal(InvocationStatus.Unknown, w.Database.Rows<ToolInvocation>().Single().Status);
         w.Owners.Active = false;
         w.Settings.Current.ConfirmedLessonActionsEnabled = false;
-        await s.ReconcileExecutionsAsync(default);
+        await s.Executions.ReconcileAsync(default);
         Assert.Equal(
             committed ? InvocationStatus.Succeeded : InvocationStatus.Rejected,
-            w.Store.Rows<ToolInvocation>().Single().Status
+            w.Database.Rows<ToolInvocation>().Single().Status
         );
         Assert.Equal(1, d.Dispatches);
         Assert.Equal(1, d.Recoveries);
-        await Business.ThrowsBusinessAsync(() => s.ExecutionAsync(w.School, p.PreviewId, w.Actor, default));
+        await Business.ThrowsBusinessAsync(() => s.Executions.GetAsync(w.School, p.PreviewId, w.Actor, default));
     }
 
     [Fact]
@@ -155,7 +171,7 @@ public sealed class LessonExecutionTests
     {
         var w = new TestWorld();
         var (_, p) = await w.Preview();
-        await w.Service.ApproveAsync(
+        await w.Service.Previews.ApproveAsync(
             w.School,
             p.PreviewId,
             new(p.OperationId, p.ArgumentsFingerprint, true),
@@ -164,7 +180,7 @@ public sealed class LessonExecutionTests
             default
         );
         var error = await Business.ThrowsBusinessAsync(() =>
-            w.Service.ExecuteAsync(
+            w.Service.Executions.ExecuteAsync(
                 w.School,
                 p.PreviewId,
                 new(p.OperationId, p.ArgumentsFingerprint, true),
@@ -181,7 +197,7 @@ public sealed class LessonExecutionTests
     {
         var (w, s, d, p) = await Prepare();
         d.LoseResponse = true;
-        await s.ExecuteAsync(
+        await s.Executions.ExecuteAsync(
             w.School,
             p.PreviewId,
             new(p.OperationId, p.ArgumentsFingerprint, true),
@@ -191,18 +207,21 @@ public sealed class LessonExecutionTests
         );
         var action = d.Action!;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            s.AuthorizeLessonAsync(new(action with { Arguments = Wire.Element(new { schoolId = w.School }) }), default)
+            s.Executions.AuthorizeAsync(
+                new(action with { Arguments = Wire.Element(new { schoolId = w.School }) }),
+                default
+            )
         );
         Assert.False(
             (
-                await s.AuthorizeLessonAsync(
+                await s.Executions.AuthorizeAsync(
                     new(action with { Binding = action.Binding with { UserId = Guid.NewGuid() } }),
                     default
                 )
             ).Allowed
         );
         w.Clock.Now = w.Clock.Now.AddMinutes(6);
-        Assert.False((await s.AuthorizeLessonAsync(new(action), default)).Allowed);
-        Assert.True((await s.AuthorizeLessonAsync(new(action, true), default)).Allowed);
+        Assert.False((await s.Executions.AuthorizeAsync(new(action), default)).Allowed);
+        Assert.True((await s.Executions.AuthorizeAsync(new(action, true), default)).Allowed);
     }
 }

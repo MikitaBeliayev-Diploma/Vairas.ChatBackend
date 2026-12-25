@@ -1,6 +1,5 @@
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Business.Security.ConfirmedActions;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;

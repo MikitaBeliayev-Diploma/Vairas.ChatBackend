@@ -21,6 +21,8 @@ using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
+using ILessonExecutionService = Vairas.ChatBackend.Business.Interfaces.ILessonExecutionService;
+using IModelAdapter = Vairas.ChatBackend.Business.Interfaces.IModelAdapter;
 using ModelFixture = ChatTests::Vairas.ChatBackend.Tests.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.ChatPostgres;
@@ -358,7 +360,9 @@ public sealed partial class ServiceSmokeTests
                 .GetGuid();
             async Task<JsonElement> Preview(string tool, object args)
             {
-                model.Turns.Enqueue(new(null, [new("preview", tool, Vairas.ChatBackend.Business.Wire.Element(args))]));
+                model.Turns.Enqueue(
+                    new(null, [new("preview", tool, Vairas.ChatBackend.Business.Services.Wire.Element(args))])
+                );
                 var reply = await Json(
                     client,
                     HttpMethod.Post,
@@ -395,7 +399,16 @@ public sealed partial class ServiceSmokeTests
             }
             // Names to identifiers: the delegated read reaches School and Vehicle Management through the Gateway (get_school_resources).
             model.Turns.Enqueue(
-                new(null, [new("resources", "get_school_resources", Vairas.ChatBackend.Business.Wire.Element(new { }))])
+                new(
+                    null,
+                    [
+                        new(
+                            "resources",
+                            "get_school_resources",
+                            Vairas.ChatBackend.Business.Services.Wire.Element(new { })
+                        ),
+                    ]
+                )
             );
             await Json(
                 client,
@@ -476,7 +489,7 @@ public sealed partial class ServiceSmokeTests
             );
             using (var scope = chatFactory.Services.CreateScope())
             {
-                await scope.ServiceProvider.GetRequiredService<ChatService>().ReconcileExecutionsAsync(default);
+                await scope.ServiceProvider.GetRequiredService<ILessonExecutionService>().ReconcileAsync(default);
             }
 
             var status = await Json(

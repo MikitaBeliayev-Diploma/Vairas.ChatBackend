@@ -1,6 +1,6 @@
 namespace Vairas.ChatBackend.Domain.Entities;
 
-public sealed class ChatMessage : ISchoolRow
+public sealed class ChatMessage
 {
     public Guid SchoolId { get; set; }
     public Guid ConversationId { get; set; }

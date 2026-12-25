@@ -2,10 +2,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Integrations;
 using Xunit;
-using ChatOptions = Vairas.ChatBackend.Business.ChatOptions;
 
 namespace Vairas.ChatBackend.Tests;
 
@@ -342,7 +340,7 @@ public sealed class SchoolTimeTests
         };
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Wire.Element(asked))]));
         w.Model.Turns.Enqueue(new("I prepared the lesson on 29 December, 09:00–09:45.", []));
-        var reply = await w.Service.MessageAsync(
+        var reply = await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Book a lesson on 29 December 2026 from 09:00 to 09:45."),
@@ -354,12 +352,12 @@ public sealed class SchoolTimeTests
         var owner = Assert.Single(w.Owners.Received);
         Assert.Equal("2026-12-29T07:00:00.0000000+00:00", owner.Arguments.GetProperty("startsAt").GetString());
         Assert.Equal("2026-12-29T07:45:00.0000000+00:00", owner.Arguments.GetProperty("endsAt").GetString());
-        var preview = await w.Service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        var preview = await w.Service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
         Assert.Equal(Utc("2026-12-29T07:00:00Z"), Time(preview.Arguments, "startsAt"));
         Assert.Equal(Utc("2026-12-29T07:45:00Z"), Time(preview.Arguments, "endsAt"));
         Assert.Contains(
             "\"startsAt\":\"2026-12-29T07:00:00.0000000+00:00\"",
-            Assert.Single(w.Store.Rows<ToolInvocation>()).CanonicalArguments
+            Assert.Single(w.Database.Rows<ToolInvocation>()).CanonicalArguments
         );
         // The model is shown the prepared lesson on the school's clock, so its answer cannot quote a UTC hour.
         var shown = Assert.Single(w.Model.Prompts.Last(), m => m.Role == "tool").Text!;
@@ -367,7 +365,7 @@ public sealed class SchoolTimeTests
         Assert.Contains("\"endsAt\":\"2026-12-29T09:45:00\"", shown);
         Assert.DoesNotContain("T07:", shown);
         // Exact confirmation still works on the stored instants: the digest is not affected by what the model was shown.
-        var approval = await w.Service.ApproveAsync(
+        var approval = await w.Service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
             new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -376,7 +374,7 @@ public sealed class SchoolTimeTests
             default
         );
         Assert.Equal(preview.PreviewId, approval.PreviewId);
-        Assert.Equal(InvocationStatus.Confirmed, Assert.Single(w.Store.Rows<ToolInvocation>()).Status);
+        Assert.Equal(InvocationStatus.Confirmed, Assert.Single(w.Database.Rows<ToolInvocation>()).Status);
         Assert.Equal(
             "2026-12-29T07:00:00.0000000+00:00",
             w.Owners.Received.Last().Arguments.GetProperty("startsAt").GetString()
@@ -418,7 +416,7 @@ public sealed class SchoolTimeTests
             )
         );
         w.Model.Turns.Enqueue(new("Tomorrow you have one lesson, 09:00–09:45.", []));
-        await w.Service.MessageAsync(
+        await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("What lessons do I have tomorrow?"),
@@ -465,7 +463,7 @@ public sealed class SchoolTimeTests
             )
         );
         w.Model.Turns.Enqueue(new("I prepared the move to 15:00–15:45.", []));
-        var reply = await w.Service.MessageAsync(
+        var reply = await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Move the lesson."),
@@ -474,7 +472,7 @@ public sealed class SchoolTimeTests
             default
         );
         Assert.Contains("SCHOOL_TIME_DOES_NOT_EXIST", w.Model.Prompts[1].Single(m => m.Role == "tool").Text);
-        var refused = Assert.Single(w.Store.Rows<ToolInvocation>(), t => t.Status == InvocationStatus.Rejected);
+        var refused = Assert.Single(w.Database.Rows<ToolInvocation>(), t => t.Status == InvocationStatus.Rejected);
         Assert.Equal("SCHOOL_TIME_DOES_NOT_EXIST", refused.ErrorCode);
         // The second attempt is the school's 15:00 in summer time: 19:00 UTC.
         var owner = Assert.Single(w.Owners.Received);
@@ -482,7 +480,7 @@ public sealed class SchoolTimeTests
         Assert.Equal(
             Utc("2027-03-14T19:00:00Z"),
             Time(
-                (await w.Service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default)).Arguments,
+                (await w.Service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default)).Arguments,
                 "startsAt"
             )
         );

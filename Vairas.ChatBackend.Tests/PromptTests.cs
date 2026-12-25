@@ -1,10 +1,8 @@
 using Microsoft.Extensions.Options;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Integrations;
 using Xunit;
-using ChatOptions = Vairas.ChatBackend.Business.ChatOptions;
 
 namespace Vairas.ChatBackend.Tests;
 
@@ -166,8 +164,8 @@ public sealed class PromptTests
     {
         var w = new TestWorld();
         w.Model.PromptVersion = "chat-prompt/under-test";
-        var session = await w.Service.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default);
-        await w.Service.MessageAsync(w.School, session.SessionId, new("Hello"), Guid.NewGuid(), w.Actor, default);
-        Assert.Equal("chat-prompt/under-test", Assert.Single(w.Store.Rows<AssistantRun>()).PromptVersion);
+        var session = await w.Service.Conversations.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default);
+        await w.Service.Messages.SendAsync(w.School, session.SessionId, new("Hello"), Guid.NewGuid(), w.Actor, default);
+        Assert.Equal("chat-prompt/under-test", Assert.Single(w.Database.Rows<AssistantRun>()).PromptVersion);
     }
 }

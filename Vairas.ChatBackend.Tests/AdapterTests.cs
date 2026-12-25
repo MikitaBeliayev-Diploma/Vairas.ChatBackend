@@ -7,7 +7,6 @@ using Azure.AI.OpenAI;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Integrations;
 using Xunit;
 

@@ -22,12 +22,12 @@ public static class ConfigureOptions
         AddValidated<PromptOptions, PromptOptionsValidator>(services, configuration.GetSection("Prompt"));
         services.AddSingleton<ISystemPrompt, Vairas.ChatBackend.Integrations.PromptLibrary>();
         services.AddOptions<McpOptions>().Bind(configuration.GetSection("Mcp"));
-        services.AddOptions<StoreOptions>().Bind(configuration.GetSection("Store"));
+        services.AddOptions<PersistenceOptions>().Bind(configuration.GetSection("Store"));
         // Infrastructure adapters take the plain settings objects; hosts and tests may replace them.
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<DependencyOptions>>().Value);
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<ModelOptions>>().Value);
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<McpOptions>>().Value);
-        services.AddSingleton(provider => provider.GetRequiredService<IOptions<StoreOptions>>().Value);
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<PersistenceOptions>>().Value);
         services.AddSingleton<IChatSettings, RuntimeChatSettings>();
         return services;
     }

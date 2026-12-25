@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../Vairas.ChatBackend.Domain/Vairas.ChatBackend.Domain.csproj"/></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup><ProjectReference Include="../Vairas.ChatBackend.Domain/Vairas.ChatBackend.Domain.csproj" /></ItemGroup>
+</Project>

@@ -4,7 +4,7 @@ namespace Vairas.ChatBackend.Domain.Entities;
 /// A conversation of one person with the assistant in one school. It remembers the access the person had when it
 /// was opened (<see cref="AccessStamp"/>); when that access changes, the conversation is closed.
 /// </summary>
-public sealed class Conversation : ISchoolRow
+public sealed class Conversation
 {
     /// <summary>Whether prepared actions can be carried out from this conversation or only shown.</summary>
     public string ExecutionProfile { get; set; } = "PreviewOnlyV1";

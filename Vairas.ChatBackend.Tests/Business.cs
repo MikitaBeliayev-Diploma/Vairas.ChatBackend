@@ -1,4 +1,3 @@
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;

@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Business.Security.ConfirmedActions;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
@@ -19,8 +18,13 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
         var w = new TestWorld();
         w.Settings.Current.ConfirmedLessonActionsEnabled = true;
         var dispatcher = new LessonDispatcherFixture { LoseResponse = true };
-        var service = new ChatService(pg.Store, w.Owners, w.Model, w.Settings, w.Clock, dispatcher);
-        var session = await service.CreateAsync(new(w.School, LessonActions.Profile), Guid.NewGuid(), w.Actor, default);
+        var service = pg.Service(w, dispatcher);
+        var session = await service.Conversations.CreateAsync(
+            new(w.School, LessonActions.Profile),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         var arguments =
             kind == "Booking"
                 ? w.Booking()
@@ -47,7 +51,7 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
                 ]
             )
         );
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Prepare"),
@@ -55,13 +59,13 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
             w.Actor,
             default
         );
-        var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        var preview = await service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
         dispatcher.Check = async action =>
-            Assert.True((await service.AuthorizeLessonAsync(new(action), default)).Allowed);
+            Assert.True((await service.Executions.AuthorizeAsync(new(action), default)).Allowed);
         Assert.Equal(
             "Unknown",
             (
-                await service.ExecuteAsync(
+                await service.Executions.ExecuteAsync(
                     w.School,
                     preview.PreviewId,
                     new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -71,10 +75,13 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
                 )
             ).Status
         );
-        Assert.Contains(await pg.Store.PendingExecutionsAsync(w.Clock.Now.AddSeconds(-30), 50, default), x =>
+        await using var persistence = pg.Persistence();
+        await using var scope = persistence.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<IAuditRepository>();
+        Assert.Contains(await audit.ListPendingExecutionsAsync(w.Clock.Now.AddSeconds(-30), 50, default), x =>
             x.PreviewId == preview.PreviewId
         );
-        await service.ArchiveAsync(
+        await service.Conversations.ArchiveAsync(
             w.School,
             session.SessionId,
             new(session.Revision),
@@ -84,7 +91,7 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
         );
         w.Settings.Current.ConfirmedLessonActionsEnabled = false;
         w.Owners.Active = false;
-        await service.ReconcileExecutionsAsync(default);
+        await service.Executions.ReconcileAsync(default);
         await using var db = ChatPostgres.Context(pg.Owner);
         await db.Database.OpenConnectionAsync();
         await ((Npgsql.NpgsqlConnection)db.Database.GetDbConnection()).ReloadTypesAsync();
@@ -93,7 +100,7 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
         Assert.NotNull(stored.RecoveryAfter);
         Assert.Equal(1, dispatcher.Dispatches);
         Assert.Equal(1, dispatcher.Recoveries);
-        Assert.DoesNotContain(await pg.Store.PendingExecutionsAsync(w.Clock.Now, 50, default), x =>
+        Assert.DoesNotContain(await audit.ListPendingExecutionsAsync(w.Clock.Now, 50, default), x =>
             x.PreviewId == preview.PreviewId
         );
     }
@@ -106,10 +113,15 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
         var w = new TestWorld();
         w.Settings.Current.ConfirmedLessonActionsEnabled = true;
         var dispatcher = new LessonDispatcherFixture();
-        var service = new ChatService(pg.Store, w.Owners, w.Model, w.Settings, w.Clock, dispatcher);
-        var session = await service.CreateAsync(new(w.School, LessonActions.Profile), Guid.NewGuid(), w.Actor, default);
+        var service = pg.Service(w, dispatcher);
+        var session = await service.Conversations.CreateAsync(
+            new(w.School, LessonActions.Profile),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         w.Model.Turns.Enqueue(new(null, [new("preview", "preview_lesson_booking", w.Booking())]));
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Prepare"),
@@ -117,14 +129,14 @@ public sealed class LessonExecutionPostgresTests(ChatPostgres pg) : IClassFixtur
             w.Actor,
             default
         );
-        var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        var preview = await service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
         dispatcher.Check = async action =>
-            Assert.True((await service.AuthorizeLessonAsync(new(action), default)).Allowed);
+            Assert.True((await service.Executions.AuthorizeAsync(new(action), default)).Allowed);
         w.Clock.Now = w.Clock.Now.AddSeconds(-20);
         Assert.Equal(
             "Committed",
             (
-                await service.ExecuteAsync(
+                await service.Executions.ExecuteAsync(
                     w.School,
                     preview.PreviewId,
                     new(preview.OperationId, preview.ArgumentsFingerprint, true),

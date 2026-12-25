@@ -1,3 +1,17 @@
+global using System.Globalization;
+global using System.Security.Cryptography;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using System.Text.Json.Serialization;
+global using System.Text.RegularExpressions;
+global using Microsoft.Extensions.DependencyInjection;
+global using Vairas.ChatBackend.Business.Constants;
+global using Vairas.ChatBackend.Business.Interfaces;
+global using Vairas.ChatBackend.Business.Models;
+global using Vairas.ChatBackend.Business.Options;
+global using Vairas.ChatBackend.Business.Security.ConfirmedActions;
+global using Vairas.ChatBackend.Business.Services;
 global using Vairas.ChatBackend.Domain.Constants;
 global using Vairas.ChatBackend.Domain.Entities;
 global using Vairas.ChatBackend.Domain.Exceptions;

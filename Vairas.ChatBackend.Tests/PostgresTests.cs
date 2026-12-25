@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Persistence;
 using Xunit;
 
@@ -19,15 +18,22 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         var created = new List<SessionResponse>();
         for (var i = 0; i < 3; i++)
         {
-            created.Add(await service.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default));
+            created.Add(await service.Conversations.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default));
         }
 
-        var page = await service.ListAsync(w.School, null, 2, w.Actor, default);
-        var rest = await service.ListAsync(w.School, page[^1].CreatedAt, 2, w.Actor, default, page[^1].SessionId);
+        var page = await service.Conversations.ListAsync(w.School, null, 2, w.Actor, default);
+        var rest = await service.Conversations.ListAsync(
+            w.School,
+            page[^1].CreatedAt,
+            2,
+            w.Actor,
+            default,
+            page[^1].SessionId
+        );
         Assert.Equal(created.Select(s => s.SessionId).Order(), page.Concat(rest).Select(s => s.SessionId).Order());
         var key = Guid.NewGuid();
         var session = created[0];
-        var archived = await service.ArchiveAsync(
+        var archived = await service.Conversations.ArchiveAsync(
             w.School,
             session.SessionId,
             new(session.Revision),
@@ -37,26 +43,40 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
         Assert.Equal(
             archived,
-            await service.ArchiveAsync(w.School, session.SessionId, new(session.Revision), key, w.Actor, default)
+            await service.Conversations.ArchiveAsync(
+                w.School,
+                session.SessionId,
+                new(session.Revision),
+                key,
+                w.Actor,
+                default
+            )
         );
         await Business.ThrowsBusinessAsync(() =>
-            service.ArchiveAsync(w.School, session.SessionId, new(session.Revision), Guid.NewGuid(), w.Actor, default)
+            service.Conversations.ArchiveAsync(
+                w.School,
+                session.SessionId,
+                new(session.Revision),
+                Guid.NewGuid(),
+                w.Actor,
+                default
+            )
         );
     }
 
-    private async Task<(TestWorld W, ChatService Service, SessionResponse Session)> Start()
+    private async Task<(TestWorld W, ChatServices Service, SessionResponse Session)> Start()
     {
         var w = new TestWorld();
         var service = pg.Service(w);
-        var session = await service.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default);
+        var session = await service.Conversations.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default);
         return (w, service, session);
     }
 
-    private async Task<(TestWorld W, ChatService Service, SessionResponse Session, PreviewResponse Preview)> Preview()
+    private async Task<(TestWorld W, ChatServices Service, SessionResponse Session, PreviewResponse Preview)> Preview()
     {
         var (w, service, session) = await Start();
         w.Model.Turns.Enqueue(new(null, [new("preview", "preview_lesson_booking", w.Booking())]));
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Prepare"),
@@ -64,7 +84,12 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             w.Actor,
             default
         );
-        return (w, service, session, await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default));
+        return (
+            w,
+            service,
+            session,
+            await service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default)
+        );
     }
 
     [Fact]
@@ -84,7 +109,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         w.Model.Turns.Enqueue(new(null, [new("first", "preview_lesson_booking", w.Booking())]));
         w.Model.Turns.Enqueue(new(null, [new("second", "preview_lesson_booking", w.Booking())]));
         w.Model.Turns.Enqueue(new("The first time was taken; I prepared the next free one.", []));
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Book a lesson"),
@@ -104,10 +129,10 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
         Assert.Equal(1L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='AwaitingConfirmation'")));
         // The refusal at approval ends the stored attempt with the reason; it is in the school audit.
-        var preview = await service.PreviewAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
+        var preview = await service.Previews.GetAsync(w.School, reply.PreviewId!.Value, w.Actor, default);
         w.Owners.PreviewHook = () => throw new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         var error = await Business.ThrowsBusinessAsync(() =>
-            service.ApproveAsync(
+            service.Previews.ApproveAsync(
                 w.School,
                 preview.PreviewId,
                 new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -122,7 +147,10 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='Rejected' AND error_code='RESOURCE_UNAVAILABLE'"))
         );
         Assert.Equal(0L, await ChatPostgres.Scalar<long>(pg.Owner, Rows("status='AwaitingConfirmation'")));
-        Assert.Equal(2, (await service.AuditAsync(w.School, 50, w.Actor, default)).Count(x => x.Outcome == "Rejected"));
+        Assert.Equal(
+            2,
+            (await service.Audit.ListAsync(w.School, 50, w.Actor, default)).Count(x => x.Outcome == "Rejected")
+        );
         // The guard itself refuses a second confirmable preview in one run, whatever the application does.
         await using var c = new NpgsqlConnection(pg.Owner);
         await c.OpenAsync();
@@ -167,7 +195,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
     public async Task Native_completed_run_accepts_one_confirmation_and_returns_its_original_server_time()
     {
         var (w, service, session, preview) = await Preview();
-        var approval = await service.ApproveAsync(
+        var approval = await service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
             new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -175,7 +203,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             w.Actor,
             default
         );
-        var replay = await service.ApproveAsync(
+        var replay = await service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
             new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -185,7 +213,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
         Assert.Equal(approval, replay);
         Assert.False(approval.ExecutionAllowed);
-        var evidence = await service.ConfirmationAsync(
+        var evidence = await service.Audit.FindConfirmationAsync(
             new(
                 w.School,
                 session.SessionId,
@@ -200,7 +228,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         Assert.False(evidence.ExecutionAllowed);
         Assert.False(
             (
-                await service.ConfirmationAsync(
+                await service.Audit.FindConfirmationAsync(
                     new(
                         w.School,
                         session.SessionId,
@@ -213,9 +241,9 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
                 )
             ).Confirmed
         );
-        var audited = Assert.Single(await service.AuditAsync(w.School, 50, w.Actor, default));
+        var audited = Assert.Single(await service.Audit.ListAsync(w.School, 50, w.Actor, default));
         Assert.Single(
-            await service.AuditAsync(
+            await service.Audit.ListAsync(
                 w.School,
                 50,
                 w.Actor,
@@ -223,10 +251,10 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
                 new(Outcome: audited.Outcome, Tool: audited.Tool, OperationId: audited.OperationId)
             )
         );
-        Assert.Empty(await service.AuditAsync(w.School, 50, w.Actor, default, new(Before: audited.RequestedAt)));
+        Assert.Empty(await service.Audit.ListAsync(w.School, 50, w.Actor, default, new(Before: audited.RequestedAt)));
         // An entry requested at the very instant of the page boundary is on the next page when the boundary names a later operation.
         Assert.Single(
-            await service.AuditAsync(
+            await service.Audit.ListAsync(
                 w.School,
                 50,
                 w.Actor,
@@ -235,7 +263,7 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             )
         );
         Assert.Empty(
-            await service.AuditAsync(
+            await service.Audit.ListAsync(
                 w.School,
                 50,
                 w.Actor,
@@ -248,7 +276,14 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         Assert.Equal(preview.ArgumentsFingerprint, audited.RequestDigest);
         Assert.Equal(w.Actor.UserId, audited.ConfirmedByUserId);
         Assert.NotNull(audited.ConfirmedAt);
-        await service.MessageAsync(w.School, session.SessionId, new("More text"), Guid.NewGuid(), w.Actor, default);
+        await service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("More text"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
     }
 
     [Fact]
@@ -256,12 +291,25 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
     {
         var (w, _, session) = await Start();
         Assert.Equal(0L, await ChatPostgres.Scalar<long>(pg.Runtime, "SELECT count(*) FROM conversation"));
-        await using var owner = await pg.Store.OpenAsync(w.School, w.Actor.UserId, false, default);
-        Assert.NotNull(await owner.FindAsync<Conversation>(c => c.Id == session.SessionId, default));
-        await using var foreign = await pg.Store.OpenAsync(w.School, Guid.NewGuid(), false, default);
-        Assert.Null(await foreign.FindAsync<Conversation>(c => c.Id == session.SessionId, default));
-        await using var tenant = await pg.Store.OpenAsync(Guid.NewGuid(), w.Actor.UserId, false, default);
-        Assert.Null(await tenant.FindAsync<Conversation>(c => c.Id == session.SessionId, default));
+        await using var persistence = pg.Persistence();
+        await using var scope = persistence.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var conversations = scope.ServiceProvider.GetRequiredService<IConversationRepository>();
+        await using (await unitOfWork.BeginTransactionAsync(w.School, w.Actor.UserId, false, default))
+        {
+            Assert.NotNull(await conversations.FindAsync(w.School, session.SessionId, default));
+        }
+
+        await using (await unitOfWork.BeginTransactionAsync(w.School, Guid.NewGuid(), false, default))
+        {
+            Assert.Null(await conversations.FindAsync(w.School, session.SessionId, default));
+        }
+
+        var otherSchool = Guid.NewGuid();
+        await using (await unitOfWork.BeginTransactionAsync(otherSchool, w.Actor.UserId, false, default))
+        {
+            Assert.Null(await conversations.FindAsync(otherSchool, session.SessionId, default));
+        }
     }
 
     [Fact]
@@ -271,11 +319,11 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         var service = pg.Service(w);
         var key = Guid.NewGuid();
         var sessions = await Task.WhenAll(
-            Enumerable.Range(0, 4).Select(_ => service.CreateAsync(new(w.School), key, w.Actor, default))
+            Enumerable.Range(0, 4).Select(_ => service.Conversations.CreateAsync(new(w.School), key, w.Actor, default))
         );
         Assert.All(sessions, s => Assert.Equal(sessions[0], s));
         var messageKey = Guid.NewGuid();
-        var reply = await service.MessageAsync(
+        var reply = await service.Messages.SendAsync(
             w.School,
             sessions[0].SessionId,
             new("One"),
@@ -285,10 +333,13 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
         Assert.Equal(
             reply,
-            await service.MessageAsync(w.School, sessions[0].SessionId, new("One"), messageKey, w.Actor, default)
+            await service.Messages.SendAsync(w.School, sessions[0].SessionId, new("One"), messageKey, w.Actor, default)
         );
         Assert.Equal(1, w.Model.Calls);
-        Assert.Equal(2, (await service.HistoryAsync(w.School, sessions[0].SessionId, 0, 50, w.Actor, default)).Count);
+        Assert.Equal(
+            2,
+            (await service.Conversations.HistoryAsync(w.School, sessions[0].SessionId, 0, 50, w.Actor, default)).Count
+        );
     }
 
     [Fact]
@@ -300,7 +351,14 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             Enumerable
                 .Range(0, 4)
                 .Select(_ =>
-                    service.ApproveAsync(w.School, preview.PreviewId, request, preview.OperationId, w.Actor, default)
+                    service.Previews.ApproveAsync(
+                        w.School,
+                        preview.PreviewId,
+                        request,
+                        preview.OperationId,
+                        w.Actor,
+                        default
+                    )
                 )
         );
         Assert.All(replies, r => Assert.Equal(replies[0], r));
@@ -311,7 +369,10 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             )
         );
         Assert.Contains("business dispatch disabled", error.MessageText);
-        Assert.Equal("Confirmed", (await service.PreviewAsync(w.School, preview.PreviewId, w.Actor, default)).Status);
+        Assert.Equal(
+            "Confirmed",
+            (await service.Previews.GetAsync(w.School, preview.PreviewId, w.Actor, default)).Status
+        );
     }
 
     [Fact]
@@ -323,7 +384,9 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
         );
         Assert.Equal("42501", error.SqlState);
         w.Owners.Stamp = new string('b', 64);
-        await Business.ThrowsBusinessAsync(() => service.GetAsync(w.School, session.SessionId, w.Actor, default));
+        await Business.ThrowsBusinessAsync(() =>
+            service.Conversations.GetAsync(w.School, session.SessionId, w.Actor, default)
+        );
         Assert.Equal(
             "Archived",
             await ChatPostgres.Scalar<string>(
@@ -351,16 +414,26 @@ public sealed class PostgresTests(ChatPostgres pg) : IClassFixture<ChatPostgres>
             entered.TrySetResult();
             await release.Task;
         };
-        var first = service.MessageAsync(w.School, session.SessionId, new("Wait"), Guid.NewGuid(), w.Actor, default);
+        var first = service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("Wait"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var run = await ChatPostgres.Scalar<Guid>(
             pg.Owner,
             $"SELECT id FROM assistant_run WHERE conversation_id='{session.SessionId}'"
         );
         w.Clock.Now = w.Clock.Now.AddSeconds(61);
-        Assert.Equal("Failed", (await service.RunAsync(w.School, session.SessionId, run, w.Actor, default)).Status);
+        Assert.Equal(
+            "Failed",
+            (await service.Messages.GetRunAsync(w.School, session.SessionId, run, w.Actor, default)).Status
+        );
         release.TrySetResult();
         await Business.ThrowsBusinessAsync(() => first);
-        Assert.Single(await service.HistoryAsync(w.School, session.SessionId, 0, 50, w.Actor, default));
+        Assert.Single(await service.Conversations.HistoryAsync(w.School, session.SessionId, 0, 50, w.Actor, default));
     }
 }

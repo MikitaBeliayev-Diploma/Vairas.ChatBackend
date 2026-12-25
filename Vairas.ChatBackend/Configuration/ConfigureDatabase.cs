@@ -10,14 +10,7 @@ public static class ConfigureDatabase
 {
     public static IServiceCollection AddChatDatabase(this IServiceCollection services)
     {
-        services.AddDbContextFactory<ChatDbContext>(
-            (provider, builder) =>
-                builder.UseNpgsql(
-                    provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.Chat,
-                    ChatDbContext.Enums
-                )
-        );
-        services.AddScoped<IChatStore, ChatStore>();
+        services.AddPersistence(provider => provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.Chat);
         return services;
     }
 }

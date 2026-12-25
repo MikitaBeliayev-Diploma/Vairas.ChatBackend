@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 using Vairas.ChatBackend.Persistence;
 using Xunit;
 
@@ -71,9 +70,29 @@ public sealed class ChatPostgres : IAsyncLifetime
     public static ChatDbContext Context(string connection) =>
         new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(connection, ChatDbContext.Enums).Options);
 
-    public ChatStore Store => new(new Factory(Runtime), new() { DeploymentId = Deployment });
+    /// <summary>The business layer on the real database, with the runtime role, and the doubles of a world around it.</summary>
+    public ChatServices Service(TestWorld w, ILessonActionDispatcher? dispatcher = null)
+    {
+        return ChatServices.Create(services =>
+        {
+            AddPersistence(services);
+            w.Register(services, dispatcher);
+        });
+    }
 
-    public ChatService Service(TestWorld w) => new(Store, w.Owners, w.Model, w.Settings, w.Clock);
+    /// <summary>The repositories and the unit of work on the real database, for a test that reads rows directly.</summary>
+    public ServiceProvider Persistence()
+    {
+        var services = new ServiceCollection();
+        AddPersistence(services);
+        return services.BuildServiceProvider();
+    }
+
+    private void AddPersistence(IServiceCollection services)
+    {
+        services.AddSingleton(new PersistenceOptions { DeploymentId = Deployment });
+        services.AddPersistence(_ => Runtime);
+    }
 
     public static async Task Sql(string connection, string sql)
     {
@@ -98,13 +117,5 @@ public sealed class ChatPostgres : IAsyncLifetime
         {
             await container.DisposeAsync();
         }
-    }
-
-    public sealed class Factory(string connection) : IDbContextFactory<ChatDbContext>
-    {
-        public ChatDbContext CreateDbContext() => Context(connection);
-
-        public Task<ChatDbContext> CreateDbContextAsync(CancellationToken ct = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

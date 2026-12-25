@@ -4,13 +4,12 @@ using Vairas.ChatBackend.Persistence;
 
 namespace Vairas.ChatBackend.HealthChecks;
 
-public sealed class DatabaseReadiness(IDbContextFactory<ChatDbContext> factory) : IHealthCheck
+public sealed class DatabaseReadiness(ChatDbContext db) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct)
     {
         try
         {
-            await using var db = await factory.CreateDbContextAsync(ct);
             await db.Database.OpenConnectionAsync(ct);
             await using var command = db.Database.GetDbConnection().CreateCommand();
             command.CommandText =

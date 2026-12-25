@@ -116,12 +116,12 @@ public sealed class McpTools(
                 var expected = ToolCatalog.All.SingleOrDefault(t => t.Name == item.Name);
                 if (
                     expected is null
-                    || ChatRules.Hash(expected.Schema) != ChatRules.Hash(item.ProtocolTool.InputSchema)
+                    || CanonicalJson.Hash(expected.Schema) != CanonicalJson.Hash(item.ProtocolTool.InputSchema)
                     || item.ProtocolTool.Meta?["toolContractVersion"]?.GetValue<string>() != "chat-tools/1"
                     || item.ProtocolTool.Meta?["executionProfile"]?.GetValue<string>() != "PreviewOnlyV1"
                     || item.ProtocolTool.Annotations?.ReadOnlyHint != true
                     || item.ProtocolTool.OutputSchema is not JsonElement outputSchema
-                    || ChatRules.Hash(outputSchema) != ChatRules.Hash(OutputContracts.Schema(item.Name))
+                    || CanonicalJson.Hash(outputSchema) != CanonicalJson.Hash(OutputContracts.Schema(item.Name))
                 )
                 {
                     throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);

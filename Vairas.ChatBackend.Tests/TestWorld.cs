@@ -2,14 +2,13 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 
 namespace Vairas.ChatBackend.Tests;
 
 public sealed class TestWorld
 {
     public TestClock Clock { get; } = new();
-    public MemoryStore Store { get; } = new();
+    public TestDatabase Database { get; } = new();
     public TestOwners Owners { get; }
     public TestModel Model { get; } = new();
     public TestSettings Settings { get; } = new();
@@ -22,16 +21,44 @@ public sealed class TestWorld
             "synthetic-bearer-not-for-persistence",
             DateTimeOffset.MinValue
         );
-    public ChatService Service { get; }
+    public ChatServices Service { get; }
 
-    public TestWorld()
+    public TestWorld(ILessonActionDispatcher? dispatcher = null)
     {
         Owners = new(Clock);
         Owners.Bindings[Actor.IdentityId] = Actor.UserId;
-        Service = new(Store, Owners, Model, Settings, Clock);
+        Service = ChatServices.Create(services =>
+        {
+            Database.Register(services);
+            Register(services, dispatcher);
+        });
     }
 
-    public Task<SessionResponse> Session() => Service.CreateAsync(new(School), Guid.NewGuid(), Actor, default);
+    /// <summary>The services of this world with a dispatcher that carries confirmed actions out.</summary>
+    public ChatServices WithDispatcher(ILessonActionDispatcher dispatcher)
+    {
+        return ChatServices.Create(services =>
+        {
+            Database.Register(services);
+            Register(services, dispatcher);
+        });
+    }
+
+    /// <summary>Puts the doubles of this world in place of everything the business layer reaches outside itself.</summary>
+    public void Register(IServiceCollection services, ILessonActionDispatcher? dispatcher = null)
+    {
+        services.AddSingleton<IChatOwners>(Owners);
+        services.AddSingleton<IModelAdapter>(Model);
+        services.AddSingleton<IChatSettings>(Settings);
+        services.AddSingleton<TimeProvider>(Clock);
+        if (dispatcher is not null)
+        {
+            services.AddSingleton(dispatcher);
+        }
+    }
+
+    public Task<SessionResponse> Session() =>
+        Service.Conversations.CreateAsync(new(School), Guid.NewGuid(), Actor, default);
 
     public JsonElement Booking() =>
         Wire.Element(
@@ -53,7 +80,7 @@ public sealed class TestWorld
     {
         var session = await Session();
         Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Booking())]));
-        var reply = await Service.MessageAsync(
+        var reply = await Service.Messages.SendAsync(
             School,
             session.SessionId,
             new("Prepare a synthetic booking"),
@@ -61,6 +88,6 @@ public sealed class TestWorld
             Actor,
             default
         );
-        return (session, await Service.PreviewAsync(School, reply.PreviewId!.Value, Actor, default));
+        return (session, await Service.Previews.GetAsync(School, reply.PreviewId!.Value, Actor, default));
     }
 }

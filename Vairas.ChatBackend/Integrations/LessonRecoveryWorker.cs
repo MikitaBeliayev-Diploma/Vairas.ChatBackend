@@ -22,8 +22,8 @@ public sealed class LessonRecoveryWorker(IServiceScopeFactory scopes, ILogger<Le
                 if (scope.ServiceProvider.GetRequiredService<IChatSettings>().Current.RecoveryWorkerEnabled)
                 {
                     await scope
-                        .ServiceProvider.GetRequiredService<ChatService>()
-                        .ReconcileExecutionsAsync(stoppingToken);
+                        .ServiceProvider.GetRequiredService<ILessonExecutionService>()
+                        .ReconcileAsync(stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

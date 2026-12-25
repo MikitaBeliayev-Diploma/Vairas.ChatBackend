@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
@@ -16,8 +15,8 @@ public sealed class DomainTests
     public void Canonical_JSON_is_sorted_UTF8_and_preserves_array_order(string json, string canonical)
     {
         using var parsed = JsonDocument.Parse(json);
-        Assert.Equal(canonical, ChatRules.Canonical(parsed.RootElement));
-        Assert.Equal(64, ChatRules.Hash(parsed.RootElement).Length);
+        Assert.Equal(canonical, CanonicalJson.Serialize(parsed.RootElement));
+        Assert.Equal(64, CanonicalJson.Hash(parsed.RootElement).Length);
     }
 
     [Theory]
@@ -28,24 +27,24 @@ public sealed class DomainTests
     public void Ambiguous_or_unsafe_canonical_arguments_are_rejected(string json)
     {
         using var parsed = JsonDocument.Parse(json);
-        Business.ThrowsBusiness(() => ChatRules.Canonical(parsed.RootElement));
+        Business.ThrowsBusiness(() => CanonicalJson.Serialize(parsed.RootElement));
     }
 
     [Fact]
     public void Message_limits_unicode_and_empty_keys_are_enforced()
     {
-        ChatRules.Text(new string('x', 16384));
+        InputRules.RequireMessageText(new string('x', 16384));
         foreach (
             var text in new[] { "", "  ", new string('x', 16385), new string('Ж', 9000), "\uD800", "\uDC00", "\uD800x" }
         )
         {
-            Business.ThrowsBusiness(() => ChatRules.Text(text));
+            Business.ThrowsBusiness(() => InputRules.RequireMessageText(text));
         }
 
-        Business.ThrowsBusiness(() => ChatRules.Id(Guid.Empty));
+        Business.ThrowsBusiness(() => InputRules.RequireId(Guid.Empty));
         var now = DateTimeOffset.UtcNow;
-        Business.ThrowsBusiness(() => ChatRules.Fresh(now, now));
-        Assert.Equal(0, ChatRules.Instant(now).Ticks % 10);
+        Business.ThrowsBusiness(() => ChatAdmission.RequireFresh(now, now));
+        Assert.Equal(0, StoredTime.Truncate(now).Ticks % 10);
     }
 
     [Theory]

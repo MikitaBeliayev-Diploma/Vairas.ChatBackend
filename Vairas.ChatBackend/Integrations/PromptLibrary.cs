@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Configuration.Options;
-using ChatOptions = Vairas.ChatBackend.Business.ChatOptions;
+using ChatOptions = Vairas.ChatBackend.Business.Options.ChatOptions;
 
 namespace Vairas.ChatBackend.Integrations;
 

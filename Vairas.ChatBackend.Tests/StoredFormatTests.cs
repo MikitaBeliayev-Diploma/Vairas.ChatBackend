@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Vairas.ChatBackend.Business;
 using Vairas.ChatBackend.Business.Security.ConfirmedActions;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
@@ -57,8 +56,13 @@ public sealed class StoredFormatTests
         w.Clock.Now = Now;
         w.Settings.Current.ConfirmedLessonActionsEnabled = true;
         var dispatcher = new LessonDispatcherFixture();
-        var service = new ChatService(w.Store, w.Owners, w.Model, w.Settings, w.Clock, dispatcher);
-        var session = await service.CreateAsync(new(w.School, LessonActions.Profile), Guid.NewGuid(), w.Actor, default);
+        var service = w.WithDispatcher(dispatcher);
+        var session = await service.Conversations.CreateAsync(
+            new(w.School, LessonActions.Profile),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         var row = await PrepareAsync(w, service, session.SessionId);
         var command = LessonActions.Digest(
             "Booking",
@@ -80,7 +84,7 @@ public sealed class StoredFormatTests
         Assert.Equal(expected, row.Preview);
         Assert.Equal(Sha256(expected), row.ActionDigest);
 
-        var receipt = await service.ExecuteAsync(
+        var receipt = await service.Executions.ExecuteAsync(
             w.School,
             row.Id,
             new(row.OperationId, row.ActionDigest!, true),
@@ -88,7 +92,7 @@ public sealed class StoredFormatTests
             w.Actor,
             default
         );
-        var stored = Assert.Single(w.Store.Rows<ToolInvocation>());
+        var stored = Assert.Single(w.Database.Rows<ToolInvocation>());
         Assert.Equal(JsonSerializer.Serialize(dispatcher.Receipt, LessonActions.Json), stored.ResultSummary);
         Assert.Equal(dispatcher.Receipt!.LessonId!.Value.ToString("D"), stored.ResultReference);
         Assert.Equal(dispatcher.Receipt, receipt);
@@ -104,7 +108,7 @@ public sealed class StoredFormatTests
         w.Owners.PreviewRefusal = new ConflictException(FailureReasons.OfOwner("RESOURCE_UNAVAILABLE"));
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Booking(w))]));
         w.Model.Turns.Enqueue(new("That time is not available.", []));
-        await w.Service.MessageAsync(
+        await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Book a lesson"),
@@ -112,7 +116,7 @@ public sealed class StoredFormatTests
             w.Actor,
             default
         );
-        var row = Assert.Single(w.Store.Rows<ToolInvocation>());
+        var row = Assert.Single(w.Database.Rows<ToolInvocation>());
         var expected =
             $"{{\"actorIdentityId\":\"{w.Actor.IdentityId:D}\",\"actorUserId\":\"{w.Actor.UserId:D}\","
             + $"\"arguments\":{Arguments(w)},\"conversationId\":\"{session.SessionId:D}\","
@@ -138,8 +142,15 @@ public sealed class StoredFormatTests
         w.Model.Turns.Enqueue(
             new(null, [new("call", "get_student_training_progress", Wire.Element(new { enrollmentId = Enrollment }))])
         );
-        await w.Service.MessageAsync(w.School, session.SessionId, new("My progress"), Guid.NewGuid(), w.Actor, default);
-        var row = Assert.Single(w.Store.Rows<ToolInvocation>());
+        await w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("My progress"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
+        var row = Assert.Single(w.Database.Rows<ToolInvocation>());
         Assert.Equal($"{{\"enrollmentId\":\"{Enrollment:D}\"}}", row.CanonicalArguments);
         Assert.Equal("LearningTracking", row.TargetContext);
         Assert.Equal(ToolEffect.Read, row.Effect);
@@ -149,11 +160,11 @@ public sealed class StoredFormatTests
         Assert.Null(row.ResultSummary);
     }
 
-    private static async Task<ToolInvocation> PrepareAsync(TestWorld w, ChatService service, Guid session)
+    private static async Task<ToolInvocation> PrepareAsync(TestWorld w, ChatServices service, Guid session)
     {
         w.Model.Turns.Enqueue(new(null, [new("call", "preview_lesson_booking", Booking(w))]));
-        await service.MessageAsync(w.School, session, new("Prepare a booking"), Guid.NewGuid(), w.Actor, default);
-        return Assert.Single(w.Store.Rows<ToolInvocation>());
+        await service.Messages.SendAsync(w.School, session, new("Prepare a booking"), Guid.NewGuid(), w.Actor, default);
+        return Assert.Single(w.Database.Rows<ToolInvocation>());
     }
 
     private static JsonElement Booking(TestWorld w)

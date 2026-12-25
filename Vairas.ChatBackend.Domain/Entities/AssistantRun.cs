@@ -1,7 +1,7 @@
 namespace Vairas.ChatBackend.Domain.Entities;
 
 /// <summary>The work of answering one message: the model calls and the tool calls between them.</summary>
-public sealed class AssistantRun : ISchoolRow
+public sealed class AssistantRun
 {
     public Guid SchoolId { get; set; }
     public Guid ConversationId { get; set; }

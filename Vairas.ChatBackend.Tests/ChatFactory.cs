@@ -39,7 +39,7 @@ public sealed class ChatFactory : WebApplicationFactory<Program>
         );
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<IChatStore>(World.Store);
+            World.Database.Register(services);
             services.AddSingleton<IChatOwners>(World.Owners);
             services.AddSingleton<IModelAdapter>(World.Model);
             services.AddSingleton<TimeProvider>(World.Clock);

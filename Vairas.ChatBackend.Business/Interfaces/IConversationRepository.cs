@@ -1,0 +1,41 @@
+namespace Vairas.ChatBackend.Business.Interfaces;
+
+public interface IConversationRepository
+{
+    Task<Conversation?> FindAsync(Guid schoolId, Guid id, CancellationToken ct);
+
+    Task<Conversation?> FindOwnedAsync(Guid schoolId, Guid id, Guid ownerUserId, CancellationToken ct);
+
+    /// <summary>The conversation an earlier request with the same idempotency key opened.</summary>
+    Task<Conversation?> FindByCreationRequestAsync(
+        Guid schoolId,
+        Guid ownerUserId,
+        Guid requestId,
+        CancellationToken ct
+    );
+
+    /// <summary>The conversation an earlier request with the same idempotency key archived.</summary>
+    Task<Conversation?> FindByArchiveRequestAsync(
+        Guid schoolId,
+        Guid ownerUserId,
+        Guid requestId,
+        CancellationToken ct
+    );
+
+    /// <summary>
+    /// The conversations of a person opened with the given access, newest first. <paramref name="before"/> and
+    /// <paramref name="beforeId"/> name the last conversation of the previous page; conversations created at the same
+    /// instant are told apart by their ID.
+    /// </summary>
+    Task<IReadOnlyList<Conversation>> ListOwnedAsync(
+        Guid schoolId,
+        Guid ownerUserId,
+        string accessStamp,
+        DateTimeOffset? before,
+        Guid? beforeId,
+        int limit,
+        CancellationToken ct
+    );
+
+    void Add(Conversation conversation);
+}

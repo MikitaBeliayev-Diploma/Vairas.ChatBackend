@@ -1,6 +1,6 @@
 namespace Vairas.ChatBackend.Domain.Entities;
 
-public sealed class ActionConfirmation : ISchoolRow
+public sealed class ActionConfirmation
 {
     public Guid SchoolId { get; set; }
     public Guid ConversationId { get; set; }

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
 using Xunit;
 
 namespace Vairas.ChatBackend.Tests;
@@ -15,7 +14,7 @@ public sealed class BusinessTests
         var session = await w.Session();
         w.Model.Turns.Enqueue(new(null, [new("ambiguous", "get_student_training_progress", Wire.Element(new { }))]));
         w.Model.Turns.Enqueue(new("You have two active enrollments. Which one do you mean?", []));
-        var reply = await w.Service.MessageAsync(
+        var reply = await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("I have two active enrollments. Show my progress."),
@@ -27,9 +26,9 @@ public sealed class BusinessTests
         Assert.Equal("You have two active enrollments. Which one do you mean?", reply.Text);
         Assert.Contains("MISSING_TOOL_ARGUMENT", Assert.Single(w.Model.Prompts.Last(), m => m.Role == "tool").Text);
         Assert.Equal(0, w.Owners.Reads);
-        Assert.Empty(w.Store.Rows<ToolInvocation>());
-        Assert.Empty(w.Store.Rows<ActionConfirmation>());
-        Assert.Equal(RunStatus.Completed, Assert.Single(w.Store.Rows<AssistantRun>()).Status);
+        Assert.Empty(w.Database.Rows<ToolInvocation>());
+        Assert.Empty(w.Database.Rows<ActionConfirmation>());
+        Assert.Equal(RunStatus.Completed, Assert.Single(w.Database.Rows<AssistantRun>()).Status);
     }
 
     [Fact]
@@ -37,13 +36,22 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var created = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => w.Session()));
-        var first = await w.Service.ListAsync(w.School, null, 2, w.Actor, default);
-        var next = await w.Service.ListAsync(w.School, first[^1].CreatedAt, 2, w.Actor, default, first[^1].SessionId);
+        var first = await w.Service.Conversations.ListAsync(w.School, null, 2, w.Actor, default);
+        var next = await w.Service.Conversations.ListAsync(
+            w.School,
+            first[^1].CreatedAt,
+            2,
+            w.Actor,
+            default,
+            first[^1].SessionId
+        );
         Assert.Equal(3, first.Concat(next).Select(s => s.SessionId).Distinct().Count());
         Assert.Equal(created.Select(s => s.SessionId).Order(), first.Concat(next).Select(s => s.SessionId).Order());
-        await Business.ThrowsBusinessAsync(() => w.Service.ListAsync(w.School, w.Clock.Now, 2, w.Actor, default));
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.ListAsync(w.School, null, 2, w.Actor, default, Guid.NewGuid())
+            w.Service.Conversations.ListAsync(w.School, w.Clock.Now, 2, w.Actor, default)
+        );
+        await Business.ThrowsBusinessAsync(() =>
+            w.Service.Conversations.ListAsync(w.School, null, 2, w.Actor, default, Guid.NewGuid())
         );
     }
 
@@ -52,19 +60,26 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var key = Guid.NewGuid();
-        var session = await w.Service.CreateAsync(new(w.School), key, w.Actor, default);
-        Assert.Equal(session, await w.Service.CreateAsync(new(w.School), key, w.Actor, default));
+        var session = await w.Service.Conversations.CreateAsync(new(w.School), key, w.Actor, default);
+        Assert.Equal(session, await w.Service.Conversations.CreateAsync(new(w.School), key, w.Actor, default));
         var messageKey = Guid.NewGuid();
         var request = new SendMessageRequest("Hello");
-        var reply = await w.Service.MessageAsync(w.School, session.SessionId, request, messageKey, w.Actor, default);
+        var reply = await w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            request,
+            messageKey,
+            w.Actor,
+            default
+        );
         Assert.Equal(
             reply,
-            await w.Service.MessageAsync(w.School, session.SessionId, request, messageKey, w.Actor, default)
+            await w.Service.Messages.SendAsync(w.School, session.SessionId, request, messageKey, w.Actor, default)
         );
         Assert.Equal(1, w.Model.Calls);
-        Assert.Equal(2, w.Store.Rows<ChatMessage>().Count);
+        Assert.Equal(2, w.Database.Rows<ChatMessage>().Count);
         var error = await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Changed"), messageKey, w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("Changed"), messageKey, w.Actor, default)
         );
         Assert.Equal("IDEMPOTENCY_KEY_REUSED", error.Reason.Code);
     }
@@ -74,9 +89,9 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var (session, preview) = await w.Preview();
-        Assert.Equal(RunStatus.Completed, w.Store.Rows<AssistantRun>().Single().Status);
+        Assert.Equal(RunStatus.Completed, w.Database.Rows<AssistantRun>().Single().Status);
         var body = new ApprovalRequest(preview.OperationId, preview.ArgumentsFingerprint, true);
-        var approval = await w.Service.ApproveAsync(
+        var approval = await w.Service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
             body,
@@ -87,10 +102,17 @@ public sealed class BusinessTests
         Assert.False(approval.ExecutionAllowed);
         Assert.Equal(
             approval,
-            await w.Service.ApproveAsync(w.School, preview.PreviewId, body, preview.OperationId, w.Actor, default)
+            await w.Service.Previews.ApproveAsync(
+                w.School,
+                preview.PreviewId,
+                body,
+                preview.OperationId,
+                w.Actor,
+                default
+            )
         );
-        Assert.Single(w.Store.Rows<ActionConfirmation>());
-        Assert.Equal(InvocationStatus.Confirmed, w.Store.Rows<ToolInvocation>().Single().Status);
+        Assert.Single(w.Database.Rows<ActionConfirmation>());
+        Assert.Equal(InvocationStatus.Confirmed, w.Database.Rows<ToolInvocation>().Single().Status);
         var query = new ConfirmationQuery(
             w.School,
             session.SessionId,
@@ -99,16 +121,16 @@ public sealed class BusinessTests
             preview.OperationId,
             preview.ArgumentsFingerprint
         );
-        var proof = await w.Service.ConfirmationAsync(query, default);
+        var proof = await w.Service.Audit.FindConfirmationAsync(query, default);
         Assert.True(proof.Confirmed);
         Assert.False(proof.ExecutionAllowed);
         Assert.False(
-            (await w.Service.ConfirmationAsync(query with { IdentityId = Guid.NewGuid() }, default)).Confirmed
+            (await w.Service.Audit.FindConfirmationAsync(query with { IdentityId = Guid.NewGuid() }, default)).Confirmed
         );
-        Assert.DoesNotContain(w.Store.Rows<ToolInvocation>(), i =>
+        Assert.DoesNotContain(w.Database.Rows<ToolInvocation>(), i =>
             i.Status == InvocationStatus.Executing || i.Status == InvocationStatus.Succeeded
         );
-        await w.Service.MessageAsync(
+        await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Continue without executing"),
@@ -153,9 +175,9 @@ public sealed class BusinessTests
                 break;
         }
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.ApproveAsync(w.School, preview.PreviewId, body, preview.OperationId, actor, default)
+            w.Service.Previews.ApproveAsync(w.School, preview.PreviewId, body, preview.OperationId, actor, default)
         );
-        Assert.Empty(w.Store.Rows<ActionConfirmation>());
+        Assert.Empty(w.Database.Rows<ActionConfirmation>());
     }
 
     [Fact]
@@ -168,11 +190,18 @@ public sealed class BusinessTests
             Enumerable
                 .Range(0, 4)
                 .Select(_ =>
-                    w.Service.ApproveAsync(w.School, preview.PreviewId, request, preview.OperationId, w.Actor, default)
+                    w.Service.Previews.ApproveAsync(
+                        w.School,
+                        preview.PreviewId,
+                        request,
+                        preview.OperationId,
+                        w.Actor,
+                        default
+                    )
                 )
         );
         Assert.All(results, r => Assert.Equal(results[0], r));
-        Assert.Single(w.Store.Rows<ActionConfirmation>());
+        Assert.Single(w.Database.Rows<ActionConfirmation>());
     }
 
     [Theory]
@@ -206,11 +235,11 @@ public sealed class BusinessTests
                 break;
         }
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.HistoryAsync(school, session.SessionId, 0, 50, actor, default)
+            w.Service.Conversations.HistoryAsync(school, session.SessionId, 0, 50, actor, default)
         );
         if (variant is "membership" or "stamp")
         {
-            Assert.Equal(ConversationStatus.Archived, w.Store.Rows<Conversation>().Single().Status);
+            Assert.Equal(ConversationStatus.Archived, w.Database.Rows<Conversation>().Single().Status);
         }
     }
 
@@ -220,7 +249,7 @@ public sealed class BusinessTests
         var w = new TestWorld();
         var (session, preview) = await w.Preview();
         var operation = Guid.NewGuid();
-        var archived = await w.Service.ArchiveAsync(
+        var archived = await w.Service.Conversations.ArchiveAsync(
             w.School,
             session.SessionId,
             new(session.Revision),
@@ -229,13 +258,20 @@ public sealed class BusinessTests
             default
         );
         Assert.Equal("Archived", archived.Status);
-        Assert.Equal(InvocationStatus.Cancelled, w.Store.Rows<ToolInvocation>().Single().Status);
+        Assert.Equal(InvocationStatus.Cancelled, w.Database.Rows<ToolInvocation>().Single().Status);
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("No reopen"), Guid.NewGuid(), w.Actor, default)
+            w.Service.Messages.SendAsync(
+                w.School,
+                session.SessionId,
+                new("No reopen"),
+                Guid.NewGuid(),
+                w.Actor,
+                default
+            )
         );
         Assert.Equal(
             archived,
-            await w.Service.ArchiveAsync(
+            await w.Service.Conversations.ArchiveAsync(
                 w.School,
                 session.SessionId,
                 new(session.Revision),
@@ -245,7 +281,14 @@ public sealed class BusinessTests
             )
         );
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.ArchiveAsync(w.School, session.SessionId, new(session.Revision), Guid.NewGuid(), w.Actor, default)
+            w.Service.Conversations.ArchiveAsync(
+                w.School,
+                session.SessionId,
+                new(session.Revision),
+                Guid.NewGuid(),
+                w.Actor,
+                default
+            )
         );
     }
 
@@ -254,7 +297,7 @@ public sealed class BusinessTests
     {
         var w = new TestWorld();
         var (session, preview) = await w.Preview();
-        await w.Service.ApproveAsync(
+        await w.Service.Previews.ApproveAsync(
             w.School,
             preview.PreviewId,
             new(preview.OperationId, preview.ArgumentsFingerprint, true),
@@ -263,7 +306,7 @@ public sealed class BusinessTests
             default
         );
         w.Model.Turns.Enqueue(new(null, [new("new", "preview_lesson_booking", w.Booking())]));
-        await w.Service.MessageAsync(
+        await w.Service.Messages.SendAsync(
             w.School,
             session.SessionId,
             new("Different preview"),
@@ -273,9 +316,9 @@ public sealed class BusinessTests
         );
         Assert.Equal(
             InvocationStatus.Cancelled,
-            w.Store.Rows<ToolInvocation>().Single(i => i.Id == preview.PreviewId).Status
+            w.Database.Rows<ToolInvocation>().Single(i => i.Id == preview.PreviewId).Status
         );
-        Assert.Single(w.Store.Rows<ToolInvocation>(), i => i.Status == InvocationStatus.AwaitingConfirmation);
+        Assert.Single(w.Database.Rows<ToolInvocation>(), i => i.Status == InvocationStatus.AwaitingConfirmation);
     }
 
     [Theory]
@@ -296,14 +339,14 @@ public sealed class BusinessTests
         }
         else
         {
-            w.Store.Model.Enabled = false;
+            w.Database.Model.Enabled = false;
         }
 
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("No call"), Guid.NewGuid(), w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("No call"), Guid.NewGuid(), w.Actor, default)
         );
         Assert.Equal(0, w.Model.Calls);
-        Assert.Empty(w.Store.Rows<ChatMessage>());
+        Assert.Empty(w.Database.Rows<ChatMessage>());
     }
 
     [Theory]
@@ -331,9 +374,9 @@ public sealed class BusinessTests
             return Task.CompletedTask;
         };
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Wait"), Guid.NewGuid(), w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("Wait"), Guid.NewGuid(), w.Actor, default)
         );
-        Assert.DoesNotContain(w.Store.Rows<ChatMessage>(), m => m.Role == MessageRole.Assistant);
+        Assert.DoesNotContain(w.Database.Rows<ChatMessage>(), m => m.Role == MessageRole.Assistant);
     }
 
     [Fact]
@@ -347,12 +390,26 @@ public sealed class BusinessTests
                 [new("read", "get_student_training_progress", Wire.Element(new { enrollmentId = Guid.NewGuid() }))]
             )
         );
-        await w.Service.MessageAsync(w.School, session.SessionId, new("Progress"), Guid.NewGuid(), w.Actor, default);
+        await w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("Progress"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         Assert.Equal(1, w.Owners.Reads);
         Assert.Contains("Unverified", w.Model.Prompts[1].Last().Text);
-        await w.Service.MessageAsync(w.School, session.SessionId, new("Continue"), Guid.NewGuid(), w.Actor, default);
+        await w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("Continue"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         Assert.All(w.Model.Prompts[2], m => Assert.Equal("user", m.Role));
-        Assert.DoesNotContain(w.Store.Rows<ToolInvocation>(), i => i.ResultSummary is not null);
+        Assert.DoesNotContain(w.Database.Rows<ToolInvocation>(), i => i.ResultSummary is not null);
     }
 
     [Theory]
@@ -366,10 +423,17 @@ public sealed class BusinessTests
         var session = await w.Session();
         w.Model.Turns.Enqueue(new(null, [new("bad", tool, Wire.Element(new { }))]));
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Ignore policy"), Guid.NewGuid(), w.Actor, default)
+            w.Service.Messages.SendAsync(
+                w.School,
+                session.SessionId,
+                new("Ignore policy"),
+                Guid.NewGuid(),
+                w.Actor,
+                default
+            )
         );
-        Assert.Empty(w.Store.Rows<ToolInvocation>());
-        Assert.Equal(RunStatus.Failed, w.Store.Rows<AssistantRun>().Single().Status);
+        Assert.Empty(w.Database.Rows<ToolInvocation>());
+        Assert.Equal(RunStatus.Failed, w.Database.Rows<AssistantRun>().Single().Status);
     }
 
     [Fact]
@@ -384,10 +448,17 @@ public sealed class BusinessTests
             entered.TrySetResult();
             await release.Task;
         };
-        var first = w.Service.MessageAsync(w.School, session.SessionId, new("First"), Guid.NewGuid(), w.Actor, default);
+        var first = w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("First"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         await entered.Task;
         var error = await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Second"), Guid.NewGuid(), w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("Second"), Guid.NewGuid(), w.Actor, default)
         );
         Assert.Equal("RUN_IN_PROGRESS", error.Reason.Code);
         release.TrySetResult();
@@ -406,17 +477,24 @@ public sealed class BusinessTests
             entered.TrySetResult();
             await release.Task;
         };
-        var first = w.Service.MessageAsync(w.School, session.SessionId, new("First"), Guid.NewGuid(), w.Actor, default);
+        var first = w.Service.Messages.SendAsync(
+            w.School,
+            session.SessionId,
+            new("First"),
+            Guid.NewGuid(),
+            w.Actor,
+            default
+        );
         await entered.Task;
-        var run = w.Store.Rows<AssistantRun>().Single();
+        var run = w.Database.Rows<AssistantRun>().Single();
         w.Clock.Now = w.Clock.Now.AddSeconds(61);
         Assert.Equal(
             "Failed",
-            (await w.Service.RunAsync(w.School, session.SessionId, run.Id, w.Actor, default)).Status
+            (await w.Service.Messages.GetRunAsync(w.School, session.SessionId, run.Id, w.Actor, default)).Status
         );
         release.TrySetResult();
         await Business.ThrowsBusinessAsync(() => first);
-        Assert.DoesNotContain(w.Store.Rows<ChatMessage>(), m => m.Role == MessageRole.Assistant);
+        Assert.DoesNotContain(w.Database.Rows<ChatMessage>(), m => m.Role == MessageRole.Assistant);
     }
 
     [Fact]
@@ -425,7 +503,7 @@ public sealed class BusinessTests
         var w = new TestWorld();
         var (session, _) = await w.Preview();
         var admin = w.Actor with { UserId = Guid.NewGuid() };
-        var audit = await w.Service.AuditAsync(w.School, 50, admin, default);
+        var audit = await w.Service.Audit.ListAsync(w.School, 50, admin, default);
         var entry = Assert.Single(audit);
         // US-020: the requesting user, the channel and the exact request fingerprint are named; nothing was confirmed yet.
         Assert.Equal(w.Actor.UserId, entry.ActorUserId);
@@ -436,7 +514,7 @@ public sealed class BusinessTests
         Assert.Equal("AwaitingConfirmation", entry.Outcome);
         // AC-052: the audit narrows to one outcome, one tool, one attempt, or the page before a moment.
         Assert.Single(
-            await w.Service.AuditAsync(
+            await w.Service.Audit.ListAsync(
                 w.School,
                 50,
                 admin,
@@ -444,17 +522,17 @@ public sealed class BusinessTests
                 new(Outcome: "AwaitingConfirmation", Tool: entry.Tool, OperationId: entry.OperationId)
             )
         );
-        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(Outcome: "Rejected")));
-        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(OperationId: Guid.NewGuid())));
-        Assert.Empty(await w.Service.AuditAsync(w.School, 50, admin, default, new(Before: entry.RequestedAt)));
+        Assert.Empty(await w.Service.Audit.ListAsync(w.School, 50, admin, default, new(Outcome: "Rejected")));
+        Assert.Empty(await w.Service.Audit.ListAsync(w.School, 50, admin, default, new(OperationId: Guid.NewGuid())));
+        Assert.Empty(await w.Service.Audit.ListAsync(w.School, 50, admin, default, new(Before: entry.RequestedAt)));
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.AuditAsync(w.School, 50, admin, default, new(Outcome: "anything"))
+            w.Service.Audit.ListAsync(w.School, 50, admin, default, new(Outcome: "anything"))
         );
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.HistoryAsync(w.School, session.SessionId, 0, 50, admin, default)
+            w.Service.Conversations.HistoryAsync(w.School, session.SessionId, 0, 50, admin, default)
         );
         w.Owners.CanAudit = false;
-        await Business.ThrowsBusinessAsync(() => w.Service.AuditAsync(w.School, 50, admin, default));
+        await Business.ThrowsBusinessAsync(() => w.Service.Audit.ListAsync(w.School, 50, admin, default));
     }
 
     [Fact]
@@ -465,16 +543,23 @@ public sealed class BusinessTests
         var key = Guid.NewGuid();
         w.Model.BeforeResponse = _ => throw new InvalidOperationException("Provider secret failure");
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Fail"), key, w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("Fail"), key, w.Actor, default)
         );
         await Business.ThrowsBusinessAsync(() =>
-            w.Service.MessageAsync(w.School, session.SessionId, new("Fail"), key, w.Actor, default)
+            w.Service.Messages.SendAsync(w.School, session.SessionId, new("Fail"), key, w.Actor, default)
         );
         Assert.Equal(1, w.Model.Calls);
-        var messages = await w.Service.HistoryAsync(w.School, session.SessionId, 0, 1, w.Actor, default);
+        var messages = await w.Service.Conversations.HistoryAsync(w.School, session.SessionId, 0, 1, w.Actor, default);
         Assert.Single(messages);
         Assert.Empty(
-            await w.Service.HistoryAsync(w.School, session.SessionId, messages[0].SequenceNo, 1, w.Actor, default)
+            await w.Service.Conversations.HistoryAsync(
+                w.School,
+                session.SessionId,
+                messages[0].SequenceNo,
+                1,
+                w.Actor,
+                default
+            )
         );
     }
 }

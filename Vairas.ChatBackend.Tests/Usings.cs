@@ -1,3 +1,12 @@
+global using Microsoft.Extensions.DependencyInjection;
+global using Vairas.ChatBackend.Business;
+global using Vairas.ChatBackend.Business.Constants;
+global using Vairas.ChatBackend.Business.Interfaces;
+global using Vairas.ChatBackend.Business.Models;
+global using Vairas.ChatBackend.Business.Options;
+global using Vairas.ChatBackend.Business.Services;
 global using Vairas.ChatBackend.Domain.Constants;
 global using Vairas.ChatBackend.Domain.Entities;
 global using Vairas.ChatBackend.Domain.Exceptions;
+global using Vairas.ChatBackend.Persistence;
+global using Vairas.ChatBackend.Persistence.DataAccess;

@@ -34,7 +34,7 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
         }
 
         var until = session.GetProperty("validUntil").GetDateTimeOffset();
-        ChatRules.Fresh(until, clock.GetUtcNow());
+        ChatAdmission.RequireFresh(until, clock.GetUtcNow());
         var profile = await transport.SendAsync(
             options.BusinessApiBaseUrl,
             "api/v1/users/me",
@@ -58,7 +58,7 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
         return actor with
         {
             UserId = user,
-            ValidUntil = ChatRules.Instant(until < start.AddSeconds(30) ? until : start.AddSeconds(30)),
+            ValidUntil = StoredTime.Truncate(until < start.AddSeconds(30) ? until : start.AddSeconds(30)),
         };
     }
 

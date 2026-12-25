@@ -9,7 +9,7 @@ public static class ConfigureDependencyInjection
     public static IServiceCollection AddChatServices(this IServiceCollection services)
     {
         services.AddSingleton(TimeProvider.System);
-        services.AddScoped<ChatService>();
+        services.AddBusiness();
         services.AddScoped<IMcpTools, McpTools>();
         services.AddScoped<ILessonActionDispatcher, LessonActionDispatcher>();
         services.AddHostedService<LessonRecoveryWorker>();

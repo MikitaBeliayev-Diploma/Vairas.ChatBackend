@@ -14,7 +14,7 @@ public static class Endpoints
                     CreateSessionRequest request,
                     [FromHeader(Name = "Idempotency-Key")] Guid operation,
                     HttpContext http,
-                    ChatService service,
+                    IConversationService service,
                     CancellationToken ct
                 ) =>
                 {
@@ -34,7 +34,7 @@ public static class Endpoints
                     Guid? beforeId,
                     int? limit,
                     HttpContext http,
-                    ChatService service,
+                    IConversationService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
@@ -44,8 +44,13 @@ public static class Endpoints
             .WithName("listChatSessions");
         chat.MapGet(
                 "/sessions/{sessionId:guid}",
-                async (Guid schoolId, Guid sessionId, HttpContext http, ChatService service, CancellationToken ct) =>
-                    TypedResults.Ok(await service.GetAsync(schoolId, sessionId, ActorClaims.Actor(http), ct))
+                async (
+                    Guid schoolId,
+                    Guid sessionId,
+                    HttpContext http,
+                    IConversationService service,
+                    CancellationToken ct
+                ) => TypedResults.Ok(await service.GetAsync(schoolId, sessionId, ActorClaims.Actor(http), ct))
             )
             .WithName("getChatSession");
         chat.MapGet(
@@ -56,7 +61,7 @@ public static class Endpoints
                     long? after,
                     int? limit,
                     HttpContext http,
-                    ChatService service,
+                    IConversationService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
@@ -79,11 +84,11 @@ public static class Endpoints
                     SendMessageRequest request,
                     [FromHeader(Name = "Idempotency-Key")] Guid operation,
                     HttpContext http,
-                    ChatService service,
+                    IMessageService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
-                        await service.MessageAsync(schoolId, sessionId, request, operation, ActorClaims.Actor(http), ct)
+                        await service.SendAsync(schoolId, sessionId, request, operation, ActorClaims.Actor(http), ct)
                     )
             )
             .WithName("sendChatMessage")
@@ -95,9 +100,9 @@ public static class Endpoints
                     Guid sessionId,
                     Guid runId,
                     HttpContext http,
-                    ChatService service,
+                    IMessageService service,
                     CancellationToken ct
-                ) => TypedResults.Ok(await service.RunAsync(schoolId, sessionId, runId, ActorClaims.Actor(http), ct))
+                ) => TypedResults.Ok(await service.GetRunAsync(schoolId, sessionId, runId, ActorClaims.Actor(http), ct))
             )
             .WithName("getAssistantRun");
         chat.MapPost(
@@ -108,7 +113,7 @@ public static class Endpoints
                     ArchiveRequest request,
                     [FromHeader(Name = "Idempotency-Key")] Guid operation,
                     HttpContext http,
-                    ChatService service,
+                    IConversationService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
@@ -118,8 +123,13 @@ public static class Endpoints
             .WithName("archiveChatSession");
         chat.MapGet(
                 "/action-previews/{previewId:guid}",
-                async (Guid schoolId, Guid previewId, HttpContext http, ChatService service, CancellationToken ct) =>
-                    TypedResults.Ok(await service.PreviewAsync(schoolId, previewId, ActorClaims.Actor(http), ct))
+                async (
+                    Guid schoolId,
+                    Guid previewId,
+                    HttpContext http,
+                    IActionPreviewService service,
+                    CancellationToken ct
+                ) => TypedResults.Ok(await service.GetAsync(schoolId, previewId, ActorClaims.Actor(http), ct))
             )
             .WithName("getChatActionPreview");
         chat.MapPost(
@@ -130,7 +140,7 @@ public static class Endpoints
                     ApprovalRequest request,
                     [FromHeader(Name = "Idempotency-Key")] Guid operation,
                     HttpContext http,
-                    ChatService service,
+                    IActionPreviewService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
@@ -146,7 +156,7 @@ public static class Endpoints
                     ApprovalRequest request,
                     [FromHeader(Name = "Idempotency-Key")] Guid operation,
                     HttpContext http,
-                    ChatService service,
+                    ILessonExecutionService service,
                     CancellationToken ct
                 ) =>
                 {
@@ -168,17 +178,22 @@ public static class Endpoints
             .Produces<Vairas.ChatBackend.Business.Security.ConfirmedActions.LessonActionReceipt>(409);
         chat.MapGet(
                 "/action-previews/{previewId:guid}/execution",
-                async (Guid schoolId, Guid previewId, HttpContext http, ChatService service, CancellationToken ct) =>
-                    TypedResults.Ok(await service.ExecutionAsync(schoolId, previewId, ActorClaims.Actor(http), ct))
+                async (
+                    Guid schoolId,
+                    Guid previewId,
+                    HttpContext http,
+                    ILessonExecutionService service,
+                    CancellationToken ct
+                ) => TypedResults.Ok(await service.GetAsync(schoolId, previewId, ActorClaims.Actor(http), ct))
             )
             .WithName("getChatLessonExecution");
         app.MapPost(
                 "/internal/v1/chat/lesson-authorizations/validate",
                 async (
                     Vairas.ChatBackend.Business.Security.ConfirmedActions.LessonAuthorizationQuery request,
-                    ChatService service,
+                    ILessonExecutionService service,
                     CancellationToken ct
-                ) => TypedResults.Ok(await service.AuthorizeLessonAsync(request, ct))
+                ) => TypedResults.Ok(await service.AuthorizeAsync(request, ct))
             )
             .RequireAuthorization("lesson.authorize")
             .WithName("authorizeExactChatLessonAction");
@@ -193,11 +208,11 @@ public static class Endpoints
                     string? tool,
                     Guid? operationId,
                     HttpContext http,
-                    ChatService service,
+                    IAuditService service,
                     CancellationToken ct
                 ) =>
                     TypedResults.Ok(
-                        await service.AuditAsync(
+                        await service.ListAsync(
                             schoolId,
                             limit ?? 50,
                             ActorClaims.Actor(http),
@@ -211,8 +226,8 @@ public static class Endpoints
             .WithTags("chat");
         app.MapPost(
                 "/internal/v1/chat/confirmations/validate",
-                async (ConfirmationQuery request, ChatService service, CancellationToken ct) =>
-                    TypedResults.Ok(await service.ConfirmationAsync(request, ct))
+                async (ConfirmationQuery request, IAuditService service, CancellationToken ct) =>
+                    TypedResults.Ok(await service.FindConfirmationAsync(request, ct))
             )
             .RequireAuthorization("confirmation.read")
             .WithName("queryRecordedChatConfirmation")

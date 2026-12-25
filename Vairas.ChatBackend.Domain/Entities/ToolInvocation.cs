@@ -5,7 +5,7 @@ namespace Vairas.ChatBackend.Domain.Entities;
 /// is only prepared here: a person sees it, confirms it and only then is it carried out by the service that owns
 /// the data.
 /// </summary>
-public sealed class ToolInvocation : ISchoolRow
+public sealed class ToolInvocation
 {
     /// <summary>When the recovery worker may ask the owner again whether the action was carried out.</summary>
     public DateTimeOffset? RecoveryAfter { get; set; }

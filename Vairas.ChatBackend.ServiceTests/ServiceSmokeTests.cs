@@ -29,6 +29,8 @@ using Vairas.Scheduling.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
 using Vairas.SchoolManagement.Domain;
+using ConfirmationQuery = Vairas.ChatBackend.Business.Models.ConfirmationQuery;
+using IModelAdapter = Vairas.ChatBackend.Business.Interfaces.IModelAdapter;
 using ModelFixture = ChatTests::Vairas.ChatBackend.Tests.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.ChatPostgres;
@@ -272,7 +274,16 @@ public sealed partial class ServiceSmokeTests
             );
             var conversation = session.GetProperty("sessionId").GetGuid();
             model.Turns.Enqueue(
-                new(null, [new("enrollments", "get_my_enrollments", Vairas.ChatBackend.Business.Wire.Element(new { }))])
+                new(
+                    null,
+                    [
+                        new(
+                            "enrollments",
+                            "get_my_enrollments",
+                            Vairas.ChatBackend.Business.Services.Wire.Element(new { })
+                        ),
+                    ]
+                )
             );
             await Json(
                 client,
@@ -290,7 +301,7 @@ public sealed partial class ServiceSmokeTests
                         new(
                             "preview",
                             "preview_lesson_booking",
-                            Vairas.ChatBackend.Business.Wire.Element(
+                            Vairas.ChatBackend.Business.Services.Wire.Element(
                                 new
                                 {
                                     schoolId = school,
