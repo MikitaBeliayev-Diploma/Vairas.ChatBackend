@@ -28,17 +28,22 @@ public sealed class ConversationRepository(ChatDbContext db) : IConversationRepo
         );
     }
 
-    public Task<Conversation?> FindByArchiveRequestAsync(
-        Guid schoolId,
-        Guid ownerUserId,
-        Guid requestId,
-        CancellationToken ct
-    )
+    /// <summary>
+    /// The two lookups below are database functions, because they cross the rows row-level security shows in one
+    /// school. A function has no equivalent in EF Core, so the statements are raw SQL; every value is a parameter.
+    /// </summary>
+    public Task<bool> IsCreationRequestUsedAsync(Guid ownerUserId, Guid requestId, CancellationToken ct)
     {
-        return db.Conversations.SingleOrDefaultAsync(
-            c => c.SchoolId == schoolId && c.OwnerUserId == ownerUserId && c.ArchiveRequestId == requestId,
-            ct
-        );
+        return db
+            .Database.SqlQuery<bool>($"SELECT chat_creation_key_used({ownerUserId}, {requestId}) AS \"Value\"")
+            .SingleAsync(ct);
+    }
+
+    public Task<bool> IsArchiveRequestUsedAsync(Guid ownerUserId, Guid requestId, CancellationToken ct)
+    {
+        return db
+            .Database.SqlQuery<bool>($"SELECT chat_archive_key_used({ownerUserId}, {requestId}) AS \"Value\"")
+            .SingleAsync(ct);
     }
 
     public async Task<IReadOnlyList<Conversation>> ListOwnedAsync(

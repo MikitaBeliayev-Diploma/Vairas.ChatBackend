@@ -3,24 +3,9 @@ namespace Vairas.ChatBackend.Persistence;
 internal sealed class UnitOfWorkTransaction(ChatDbContext db, IDbContextTransaction transaction)
     : IUnitOfWorkTransaction
 {
-    private const string UniqueViolation = "23505";
-
-    /// <summary>
-    /// An idempotency key belongs to one request of a person, in whichever school it was used. Row-level security
-    /// hides the other schools, so the service cannot look for the key there first: the unique index is the only
-    /// place where such a reuse shows, and it is reported as what it is.
-    /// </summary>
     public async Task SaveAsync(CancellationToken ct)
     {
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException exception)
-            when (exception.InnerException is PostgresException { SqlState: UniqueViolation })
-        {
-            throw new ConflictException(FailureReasons.IdempotencyKeyReused, exception);
-        }
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task CommitAsync(CancellationToken ct)

@@ -60,6 +60,85 @@ public sealed class PostgresTests : IntegrationTestBase
         );
     }
 
+    [Test]
+    public async Task A_key_that_opened_a_conversation_in_one_school_is_refused_in_another()
+    {
+        var w = new TestWorld();
+        var service = Database.Service(w);
+        var key = Guid.NewGuid();
+        var opened = await service.Conversations.CreateAsync(new(w.School), key, w.Actor, default);
+        var error = await Expect.ThrowsBusinessAsync(() =>
+            service.Conversations.CreateAsync(new(Guid.NewGuid()), key, w.Actor, default)
+        );
+        Assert.That(error.Reason.Code, Is.EqualTo("IDEMPOTENCY_KEY_REUSED"));
+        Assert.That(error.HttpStatus(), Is.EqualTo(409));
+        Assert.That(
+            await ChatPostgres.Scalar<long>(Database.Owner, "SELECT count(*) FROM conversation"),
+            Is.EqualTo(1)
+        );
+        Assert.That(await service.Conversations.CreateAsync(new(w.School), key, w.Actor, default), Is.EqualTo(opened));
+    }
+
+    [Test]
+    public async Task A_key_that_archived_a_conversation_in_one_school_is_refused_in_another()
+    {
+        var w = new TestWorld();
+        var service = Database.Service(w);
+        var otherSchool = Guid.NewGuid();
+        var first = await service.Conversations.CreateAsync(new(w.School), Guid.NewGuid(), w.Actor, default);
+        var second = await service.Conversations.CreateAsync(new(otherSchool), Guid.NewGuid(), w.Actor, default);
+        var key = Guid.NewGuid();
+        await service.Conversations.ArchiveAsync(w.School, first.SessionId, new(first.Revision), key, w.Actor, default);
+        var error = await Expect.ThrowsBusinessAsync(() =>
+            service.Conversations.ArchiveAsync(
+                otherSchool,
+                second.SessionId,
+                new(second.Revision),
+                key,
+                w.Actor,
+                default
+            )
+        );
+        Assert.That(error.Reason.Code, Is.EqualTo("IDEMPOTENCY_KEY_REUSED"));
+        Assert.That(error.HttpStatus(), Is.EqualTo(409));
+        Assert.That(
+            await ChatPostgres.Scalar<long>(
+                Database.Owner,
+                "SELECT count(*) FROM conversation WHERE status='Archived'"
+            ),
+            Is.EqualTo(1)
+        );
+    }
+
+    [Test]
+    public async Task The_same_key_sent_to_two_schools_at_once_opens_one_conversation()
+    {
+        var w = new TestWorld();
+        var service = Database.Service(w);
+        var key = Guid.NewGuid();
+        var schools = new[] { w.School, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        var outcomes = await Task.WhenAll(
+            schools.Select(async school =>
+            {
+                try
+                {
+                    await service.Conversations.CreateAsync(new(school), key, w.Actor, default);
+                    return "opened";
+                }
+                catch (VairasBaseException refusal)
+                {
+                    return refusal.Reason.Code;
+                }
+            })
+        );
+        Assert.That(outcomes.Count(outcome => outcome == "opened"), Is.EqualTo(1));
+        Assert.That(outcomes.Count(outcome => outcome == "IDEMPOTENCY_KEY_REUSED"), Is.EqualTo(3));
+        Assert.That(
+            await ChatPostgres.Scalar<long>(Database.Owner, "SELECT count(*) FROM conversation"),
+            Is.EqualTo(1)
+        );
+    }
+
     private async Task<(TestWorld W, ChatServices Service, SessionDto Session)> Start()
     {
         var w = new TestWorld();

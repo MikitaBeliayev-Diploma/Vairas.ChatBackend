@@ -51,6 +51,12 @@ public sealed class ConversationService(
             return (await lifecycle.LoadAsync(transaction, schoolId, existing.Id, actor, access, ct)).ToDto();
         }
 
+        // The key may have opened a conversation of this person in another school, which is not visible from here.
+        if (await conversations.IsCreationRequestUsedAsync(actor.UserId, operation, ct))
+        {
+            throw new ConflictException(FailureReasons.IdempotencyKeyReused);
+        }
+
         var conversation = new Conversation
         {
             Id = Guid.NewGuid(),
@@ -158,7 +164,7 @@ public sealed class ConversationService(
             throw new ConflictException(FailureReasons.RevisionConflict);
         }
 
-        if (await conversations.FindByArchiveRequestAsync(schoolId, actor.UserId, operation, ct) is not null)
+        if (await conversations.IsArchiveRequestUsedAsync(actor.UserId, operation, ct))
         {
             throw new ConflictException(FailureReasons.IdempotencyKeyReused);
         }

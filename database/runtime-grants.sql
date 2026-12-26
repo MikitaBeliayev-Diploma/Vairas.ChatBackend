@@ -13,6 +13,7 @@ GRANT UPDATE(recovery_after,status,revision,result_reference,result_summary,erro
 GRANT EXECUTE ON FUNCTION chat_scope_school(),chat_scope_user(),ai_guard(),ai_confirm_guard(),ai_confirmation_final() TO vairas_chat_runtime;
 GRANT EXECUTE ON FUNCTION chat_audit(uuid,int),chat_confirmation(uuid,uuid,uuid,uuid,uuid,text) TO vairas_chat_runtime;
 GRANT EXECUTE ON FUNCTION chat_audit_page(uuid,int,timestamptz,uuid,text,text,uuid) TO vairas_chat_runtime;
+GRANT EXECUTE ON FUNCTION chat_creation_key_used(uuid,uuid),chat_archive_key_used(uuid,uuid) TO vairas_chat_runtime;
 GRANT SELECT ON ai_model_deployment TO vairas_chat_operator;
 GRANT UPDATE(enabled) ON ai_model_deployment TO vairas_chat_operator;
 -- No app DELETE/TRUNCATE/DDL/deployment writes and no private-chat reads for operator.

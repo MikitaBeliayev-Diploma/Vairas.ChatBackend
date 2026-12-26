@@ -31,6 +31,49 @@ public sealed class ConversationServiceTests
     }
 
     [Test]
+    public async Task A_key_that_opened_a_conversation_in_another_school_is_refused()
+    {
+        var w = new TestWorld();
+        var key = Guid.NewGuid();
+        await w.Service.Conversations.CreateAsync(new(w.School), key, w.Actor, default);
+        var error = await Expect.ThrowsAsync<ConflictException>(() =>
+            w.Service.Conversations.CreateAsync(new(Guid.NewGuid()), key, w.Actor, default)
+        );
+        Assert.That(error.Reason, Is.EqualTo(FailureReasons.IdempotencyKeyReused));
+        Assert.That(w.Database.Rows<Conversation>().Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task A_key_that_archived_a_conversation_in_another_school_is_refused()
+    {
+        var w = new TestWorld();
+        var otherSchool = Guid.NewGuid();
+        var first = await w.Session();
+        var second = await w.Service.Conversations.CreateAsync(new(otherSchool), Guid.NewGuid(), w.Actor, default);
+        var key = Guid.NewGuid();
+        await w.Service.Conversations.ArchiveAsync(
+            w.School,
+            first.SessionId,
+            new(first.Revision),
+            key,
+            w.Actor,
+            default
+        );
+        var error = await Expect.ThrowsAsync<ConflictException>(() =>
+            w.Service.Conversations.ArchiveAsync(
+                otherSchool,
+                second.SessionId,
+                new(second.Revision),
+                key,
+                w.Actor,
+                default
+            )
+        );
+        Assert.That(error.Reason, Is.EqualTo(FailureReasons.IdempotencyKeyReused));
+        Assert.That(w.Database.Rows<Conversation>().Count(c => c.Status == ConversationStatus.Archived), Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task Archive_is_terminal_and_cancels_unexecuted_preview()
     {
         var w = new TestWorld();

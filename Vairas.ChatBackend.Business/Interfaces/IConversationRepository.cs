@@ -14,13 +14,18 @@ public interface IConversationRepository
         CancellationToken ct
     );
 
-    /// <summary>The conversation an earlier request with the same idempotency key archived.</summary>
-    Task<Conversation?> FindByArchiveRequestAsync(
-        Guid schoolId,
-        Guid ownerUserId,
-        Guid requestId,
-        CancellationToken ct
-    );
+    /// <summary>
+    /// Whether the person has already opened a conversation with this idempotency key, in any school. A key belongs
+    /// to one request of a person, and the conversations of the other schools cannot be read from here. Two requests
+    /// with the same key wait for each other until the first one ends.
+    /// </summary>
+    Task<bool> IsCreationRequestUsedAsync(Guid ownerUserId, Guid requestId, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the person has already archived a conversation with this idempotency key, in any school. Two requests
+    /// with the same key wait for each other until the first one ends.
+    /// </summary>
+    Task<bool> IsArchiveRequestUsedAsync(Guid ownerUserId, Guid requestId, CancellationToken ct);
 
     /// <summary>
     /// The conversations of a person opened with the given access, newest first. <paramref name="before"/> and

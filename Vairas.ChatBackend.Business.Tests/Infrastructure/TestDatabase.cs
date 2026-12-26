@@ -220,21 +220,22 @@ public sealed class TestDatabase
                             c.SchoolId == schoolId && c.OwnerUserId == owner && c.CreationRequestId == request
                         )
             );
+        // The two key lookups see the conversations of the person in every school, as the database functions do.
         Conversations
-            .Setup(r =>
-                r.FindByArchiveRequestAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<Guid>(),
-                    It.IsAny<CancellationToken>()
-                )
-            )
+            .Setup(r => r.IsCreationRequestUsedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
-                (Guid schoolId, Guid owner, Guid request, CancellationToken _) =>
-                    VisibleConversations()
-                        .SingleOrDefault(c =>
-                            c.SchoolId == schoolId && c.OwnerUserId == owner && c.ArchiveRequestId == request
-                        )
+                (Guid owner, Guid request, CancellationToken _) =>
+                    Table<Conversation>()
+                        .Cast<Conversation>()
+                        .Any(c => c.OwnerUserId == owner && c.CreationRequestId == request)
+            );
+        Conversations
+            .Setup(r => r.IsArchiveRequestUsedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (Guid owner, Guid request, CancellationToken _) =>
+                    Table<Conversation>()
+                        .Cast<Conversation>()
+                        .Any(c => c.OwnerUserId == owner && c.ArchiveRequestId == request)
             );
         Conversations
             .Setup(r =>
