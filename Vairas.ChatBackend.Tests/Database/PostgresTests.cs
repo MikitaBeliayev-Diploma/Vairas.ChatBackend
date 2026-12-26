@@ -139,6 +139,22 @@ public sealed class PostgresTests : IntegrationTestBase
         );
     }
 
+    [TestCase("System")]
+    [TestCase("assistant")]
+    public async Task The_database_refuses_a_message_role_outside_the_vocabulary(string role)
+    {
+        var (w, _, session) = await Start();
+        var error = await Expect.ThrowsAsync<PostgresException>(() =>
+            ChatPostgres.Sql(
+                Database.Owner,
+                $"INSERT INTO chat_message(school_id,conversation_id,id,sequence_no,role,content,created_at) "
+                    + $"VALUES('{w.School}','{session.SessionId}',gen_random_uuid(),1,'{role}','Synthetic',now())"
+            )
+        );
+        Assert.That(error.SqlState, Is.EqualTo("23514"));
+        Assert.That(error.ConstraintName, Is.EqualTo("message_role_known"));
+    }
+
     private async Task<(TestWorld W, ChatServices Service, SessionDto Session)> Start()
     {
         var w = new TestWorld();
