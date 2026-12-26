@@ -10,11 +10,19 @@ public static class Wire
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
-    public static JsonElement Element<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
+    public static JsonElement Element<T>(T value)
+    {
+        return JsonSerializer.SerializeToElement(value, Json);
+    }
 
-    public static T Read<T>(JsonElement value) =>
-        value.Deserialize<T>(Json) ?? throw new BadRequestException(FailureReasons.ValidationFailed);
+    public static T Read<T>(JsonElement value)
+    {
+        return value.Deserialize<T>(Json) ?? throw new BadRequestException(FailureReasons.ValidationFailed);
+    }
 
-    public static T Read<T>(string value) =>
-        JsonSerializer.Deserialize<T>(value, Json) ?? throw new BadRequestException(FailureReasons.ValidationFailed);
+    public static T Read<T>(string value)
+    {
+        return JsonSerializer.Deserialize<T>(value, Json)
+            ?? throw new BadRequestException(FailureReasons.ValidationFailed);
+    }
 }

@@ -1,13 +1,18 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
-
 namespace Vairas.ChatBackend.Integrations;
 
-public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens workload, IHttpContextAccessor context)
+/// <summary>
+/// Sends one JSON request to a service that owns data and returns its JSON reply. What the owner wrote in a refusal
+/// is never passed on: the refusal becomes the exception of its kind with a reason of this service. A reply that
+/// is too large, nested too deep or repeats a property name is treated as no reply.
+/// </summary>
+public sealed class OwnerTransport(HttpClient http, IWorkloadTokens workload, IHttpContextAccessor context)
 {
+    private const int ReadBufferBytes = 8192;
+
+    /// <param name="userBearer">The token of the user the call is made for; without it the service calls as itself.</param>
+    /// <param name="concealForbidden">
+    /// Answer a call the owner forbids as if the resource did not exist, so that its existence is not revealed.
+    /// </param>
     public async Task<JsonElement> SendAsync(
         string origin,
         string path,
@@ -22,52 +27,30 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
         {
             using var request = new HttpRequestMessage(method, new Uri(new Uri(origin), path));
             request.Headers.Authorization = new AuthenticationHeaderValue(
-                "Bearer",
+                SecurityConstants.BearerScheme,
                 userBearer ?? await workload.GetAsync(ct)
             );
             request.Headers.Add(
-                "X-Correlation-ID",
-                context.HttpContext?.Items["CorrelationId"]?.ToString() ?? Guid.NewGuid().ToString("D")
+                ApiConstants.CorrelationIdHeader,
+                CorrelationMiddleware.GetOutgoingId(context.HttpContext)
             );
             if (body is not null)
             {
                 request.Content = JsonContent.Create(body, options: Wire.Json);
             }
 
-            using var response = await clients
-                .CreateClient("owners")
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode)
             {
-                throw (int)response.StatusCode switch
-                {
-                    401 => new UnauthorizedException(FailureReasons.SessionInvalid),
-                    403 when !concealForbidden => new ForbiddenException(FailureReasons.ProfileInactive),
-                    403 or 404 => new NotFoundException(FailureReasons.ResourceNotAvailable),
-                    409 => new ConflictException(FailureReasons.OwnerConflict),
-                    400 or 422 => new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
-                    _ => new ServiceUnavailableException(FailureReasons.DependencyUnavailable),
-                };
+                throw ToRefusal((int)response.StatusCode, concealForbidden);
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var bytes = new MemoryStream();
-            var buffer = new byte[8192];
-            for (
-                var length = await stream.ReadAsync(buffer, ct);
-                length != 0;
-                length = await stream.ReadAsync(buffer, ct)
-            )
-            {
-                if (bytes.Length + length > 524288)
-                {
-                    throw new ServiceUnavailableException(FailureReasons.OwnerResponseTooLarge);
-                }
-
-                await bytes.WriteAsync(buffer.AsMemory(0, length), ct);
-            }
-            using var document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 32 });
-            ValidateObject(document.RootElement);
+            var bytes = await ReadLimitedAsync(response, ct);
+            using var document = JsonDocument.Parse(
+                bytes,
+                new JsonDocumentOptions { MaxDepth = IntegrationConstants.MaxJsonDepth }
+            );
+            RequireUniqueNames(document.RootElement);
             return document.RootElement.Clone();
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -84,7 +67,48 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
         }
     }
 
-    private static void ValidateObject(JsonElement element)
+    private static VairasBaseException ToRefusal(int status, bool concealForbidden)
+    {
+        return status switch
+        {
+            StatusCodes.Status401Unauthorized => new UnauthorizedException(FailureReasons.SessionInvalid),
+            StatusCodes.Status403Forbidden when !concealForbidden => new ForbiddenException(
+                FailureReasons.ProfileInactive
+            ),
+            StatusCodes.Status403Forbidden or StatusCodes.Status404NotFound => new NotFoundException(
+                FailureReasons.ResourceNotAvailable
+            ),
+            StatusCodes.Status409Conflict => new ConflictException(FailureReasons.OwnerConflict),
+            StatusCodes.Status400BadRequest or StatusCodes.Status422UnprocessableEntity =>
+                new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
+            _ => new ServiceUnavailableException(FailureReasons.DependencyUnavailable),
+        };
+    }
+
+    /// <summary>Reads the reply, but no more of it than the service is ready to keep in memory.</summary>
+    private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var bytes = new MemoryStream();
+        var buffer = new byte[ReadBufferBytes];
+        for (var length = await stream.ReadAsync(buffer, ct); length != 0; length = await stream.ReadAsync(buffer, ct))
+        {
+            if (bytes.Length + length > IntegrationConstants.MaxResponseBytes)
+            {
+                throw new ServiceUnavailableException(FailureReasons.OwnerResponseTooLarge);
+            }
+
+            await bytes.WriteAsync(buffer.AsMemory(0, length), ct);
+        }
+
+        return bytes.ToArray();
+    }
+
+    /// <summary>
+    /// A JSON object that names a property twice can be read differently by two readers. Such a reply is refused
+    /// at every level of nesting.
+    /// </summary>
+    private static void RequireUniqueNames(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
@@ -96,14 +120,14 @@ public sealed class OwnerTransport(IHttpClientFactory clients, IWorkloadTokens w
 
             foreach (var property in properties)
             {
-                ValidateObject(property.Value);
+                RequireUniqueNames(property.Value);
             }
         }
         else if (element.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in element.EnumerateArray())
             {
-                ValidateObject(item);
+                RequireUniqueNames(item);
             }
         }
     }

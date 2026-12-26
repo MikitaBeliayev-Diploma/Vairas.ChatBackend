@@ -1,19 +1,34 @@
-using System.Net.Http.Json;
-using System.Text.Json;
-using ModelContextProtocol.Client;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
-
 namespace Vairas.ChatBackend.Integrations;
 
-public sealed class McpTools(
-    IHttpClientFactory clients,
-    DependencyOptions dependencies,
+/// <summary>
+/// Calls one tool of the tool server for a user: a tool that reads or one that prepares a preview. Every call gets
+/// a token of its own, limited to that tool and that school, and the catalogue of the server is compared with the
+/// contract of this service before the tool is called.
+/// </summary>
+public sealed partial class McpTools(
+    HttpClient http,
+    DelegationClient delegation,
     McpOptions options,
     IHttpContextAccessor context
 ) : IMcpTools
 {
+    private const string ContextScope = "mcp.context.read";
+    private const string ToolScopePrefix = "mcp.";
+
+    /// <summary>A token exchanged for a user is accepted only if it lives for a minute at most.</summary>
+    private const int LongestTokenSeconds = 60;
+
+    /// <summary>The text of an error is read as JSON only when it is this short.</summary>
+    private const int MaxErrorTextLength = 1024;
+
+    // The codes the tool server reports an error with.
+    private const string RejectedCode = "MCP_TOOL_REJECTED";
+    private const string ResourceNotAvailableCode = "RESOURCE_NOT_AVAILABLE";
+    private const string SessionInvalidCode = "SESSION_INVALID";
+    private const string ProfileInactiveCode = "PROFILE_INACTIVE";
+    private const string OwnerConflictCode = "OWNER_CONFLICT";
+    private const string OwnerInputRejectedCode = "OWNER_INPUT_REJECTED";
+
     public async Task<JsonElement> CallAsync(
         string name,
         JsonElement arguments,
@@ -29,155 +44,35 @@ public sealed class McpTools(
             throw new ServiceUnavailableException(FailureReasons.McpDisabled);
         }
 
-        if (
-            !Uri.TryCreate(options.Endpoint, UriKind.Absolute, out var endpoint)
-            || endpoint.Scheme != "https"
-            || endpoint.UserInfo.Length != 0
-            || endpoint.Query.Length != 0
-            || endpoint.Fragment.Length != 0
-        )
-        {
-            throw new ServiceUnavailableException(FailureReasons.McpConfigurationInvalid);
-        }
-
+        var endpoint = McpConnection.RequireEndpoint(options);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        deadline.CancelAfter(IntegrationConstants.McpCallDeadline);
         try
         {
-            const string grant = "urn:ietf:params:oauth:grant-type:token-exchange";
-            const string type = "urn:ietf:params:oauth:token-type:access_token";
-            var scopes = "mcp.context.read mcp." + name;
-            using var tokenRequest = new HttpRequestMessage(
-                HttpMethod.Post,
-                new Uri(new Uri(dependencies.AuthBaseUrl), "connect/token")
-            )
-            {
-                Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        ["grant_type"] = grant,
-                        ["client_id"] = dependencies.ClientId,
-                        ["client_secret"] = dependencies.ClientSecret,
-                        ["subject_token"] = actor.UserBearer,
-                        ["subject_token_type"] = type,
-                        ["resource"] = options.Endpoint,
-                        ["scope"] = scopes,
-                        ["school_id"] = school.ToString("D"),
-                    }
-                ),
-            };
-            using var tokenResponse = await clients.CreateClient("owners").SendAsync(tokenRequest, deadline.Token);
-            if (!tokenResponse.IsSuccessStatusCode)
-            {
-                throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
-            }
-
-            var token = await tokenResponse.Content.ReadFromJsonAsync<TokenReply>(cancellationToken: deadline.Token);
-            if (
-                token is null
-                || string.IsNullOrWhiteSpace(token.AccessToken)
-                || token.TokenType != "Bearer"
-                || token.IssuedTokenType != type
-                || token.ExpiresIn is < 1 or > 60
-                || !scopes.Split(' ').Order().SequenceEqual(token.Scope.Split(' ').Order())
-            )
-            {
-                throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
-            }
-
-            using var http = clients.CreateClient("mcp");
-            await using var transport = new HttpClientTransport(
-                new()
-                {
-                    Endpoint = endpoint,
-                    EnableStandaloneGetStream = false,
-                    AdditionalHeaders = new Dictionary<string, string>
-                    {
-                        ["Authorization"] = "Bearer " + token.AccessToken,
-                        ["X-Correlation-ID"] = context.HttpContext?.Items["CorrelationId"]?.ToString()
-                            ?? Guid.NewGuid().ToString("D"),
-                    },
-                },
+            var token = await RequestTokenAsync(name, school, actor, deadline.Token);
+            await using var connection = await McpConnection.OpenAsync(
                 http,
-                ownsHttpClient: false
+                endpoint,
+                token,
+                CorrelationMiddleware.GetOutgoingId(context.HttpContext),
+                deadline.Token
             );
-            await using var client = await McpClient.CreateAsync(transport, cancellationToken: deadline.Token);
-            var catalog = await client.ListToolsAsync(cancellationToken: deadline.Token);
-            if (
-                catalog.Count != ToolCatalog.All.Count
-                || catalog.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count() != catalog.Count
-            )
-            {
-                throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
-            }
-
-            foreach (var item in catalog)
-            {
-                var expected = ToolCatalog.All.SingleOrDefault(t => t.Name == item.Name);
-                if (
-                    expected is null
-                    || CanonicalJson.Hash(expected.Schema) != CanonicalJson.Hash(item.ProtocolTool.InputSchema)
-                    || item.ProtocolTool.Meta?["toolContractVersion"]?.GetValue<string>() != "chat-tools/1"
-                    || item.ProtocolTool.Meta?["executionProfile"]?.GetValue<string>() != "PreviewOnlyV1"
-                    || item.ProtocolTool.Annotations?.ReadOnlyHint != true
-                    || item.ProtocolTool.OutputSchema is not JsonElement outputSchema
-                    || CanonicalJson.Hash(outputSchema) != CanonicalJson.Hash(OutputContracts.Schema(item.Name))
-                )
-                {
-                    throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
-                }
-            }
-            var result = await client.CallToolAsync(
+            await RequireContractAsync(connection.Client, deadline.Token);
+            var result = await connection.Client.CallToolAsync(
                 name,
                 arguments.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value),
                 cancellationToken: deadline.Token
             );
             if (result.IsError == true)
             {
-                var code = "MCP_TOOL_REJECTED";
-                var text = result
-                    .Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>()
-                    .FirstOrDefault()
-                    ?.Text;
-                if (text is not null && text.Length <= 1024)
-                {
-                    using var error = JsonDocument.Parse(text);
-                    var candidate = error.RootElement.GetProperty("code").GetString();
-                    if (
-                        candidate is not null
-                        && System.Text.RegularExpressions.Regex.IsMatch(candidate, "^[A-Z_]{1,64}$")
-                    )
-                    {
-                        code = candidate;
-                    }
-                    // The owner's own stable code explains a business refusal; it replaces the generic one only for refusals.
-                    if (
-                        code is "OWNER_CONFLICT" or "OWNER_INPUT_REJECTED"
-                        && error.RootElement.TryGetProperty("ownerCode", out var owner)
-                        && owner.ValueKind == JsonValueKind.String
-                        && System.Text.RegularExpressions.Regex.IsMatch(owner.GetString()!, "^[A-Z][A-Z_]{2,63}$")
-                    )
-                    {
-                        throw code == "OWNER_CONFLICT"
-                            ? new ConflictException(FailureReasons.OfOwner(owner.GetString()!))
-                            : new UnprocessableEntityException(FailureReasons.OfOwner(owner.GetString()!));
-                    }
-                }
-                throw code switch
-                {
-                    "RESOURCE_NOT_AVAILABLE" => new NotFoundException(FailureReasons.ResourceNotAvailable),
-                    "SESSION_INVALID" => new UnauthorizedException(FailureReasons.SessionInvalid),
-                    "PROFILE_INACTIVE" => new ForbiddenException(FailureReasons.ProfileInactive),
-                    "OWNER_CONFLICT" => new ConflictException(FailureReasons.OwnerConflict),
-                    "OWNER_INPUT_REJECTED" => new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
-                    _ => new ServiceUnavailableException(FailureReasons.OfToolServer(code)),
-                };
+                throw ToRefusal(result);
             }
+
             if (
                 result.StructuredContent is not JsonElement structured
                 || structured.ValueKind != JsonValueKind.Object
                 || !OutputContracts.Valid(name, structured)
-                || System.Text.Encoding.UTF8.GetByteCount(structured.GetRawText()) > 32768
+                || Encoding.UTF8.GetByteCount(structured.GetRawText()) > IntegrationConstants.MaxToolResultSize
             )
             {
                 throw new ServiceUnavailableException(FailureReasons.McpResponseInvalid);
@@ -190,22 +85,126 @@ public sealed class McpTools(
             throw new ServiceUnavailableException(FailureReasons.McpTimeout);
         }
         catch (Exception e)
-            when (e
-                    is HttpRequestException
-                        or JsonException
-                        or InvalidOperationException
-                        or ModelContextProtocol.McpException
-            )
+            when (e is HttpRequestException or JsonException or InvalidOperationException or McpException)
         {
             throw new ServiceUnavailableException(FailureReasons.McpUnavailable);
         }
     }
 
-    private sealed record TokenReply(
-        [property: System.Text.Json.Serialization.JsonPropertyName("access_token")] string AccessToken,
-        [property: System.Text.Json.Serialization.JsonPropertyName("issued_token_type")] string IssuedTokenType,
-        [property: System.Text.Json.Serialization.JsonPropertyName("token_type")] string TokenType,
-        [property: System.Text.Json.Serialization.JsonPropertyName("expires_in")] int ExpiresIn,
-        string Scope
-    );
+    /// <summary>
+    /// Exchanges the token of the user for one that names this tool and this school. The reply is accepted only
+    /// when it grants exactly what was asked for and no longer than a minute.
+    /// </summary>
+    private async Task<string> RequestTokenAsync(string tool, Guid school, ChatActor actor, CancellationToken ct)
+    {
+        var scopes = $"{ContextScope} {ToolScopePrefix}{tool}";
+        using var response = await delegation.ExchangeAsync(
+            actor.UserBearer,
+            options.Endpoint,
+            scopes,
+            school,
+            null,
+            ct
+        );
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
+        }
+
+        var token = await response.Content.ReadFromJsonAsync<DelegatedTokenResponse>(cancellationToken: ct);
+        if (
+            token is null
+            || string.IsNullOrWhiteSpace(token.AccessToken)
+            || token.TokenType != SecurityConstants.BearerScheme
+            || token.IssuedTokenType != DelegationClient.AccessTokenType
+            || token.ExpiresIn is < 1 or > LongestTokenSeconds
+            || !scopes.Split(' ').Order().SequenceEqual(token.Scope.Split(' ').Order())
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
+        }
+
+        return token.AccessToken;
+    }
+
+    /// <summary>
+    /// The server has to offer exactly the tools of this service, each with the same input and output schema, the
+    /// same contract version and marked as changing nothing. Otherwise the two sides disagree about what a tool
+    /// does, and no tool is called.
+    /// </summary>
+    private static async Task RequireContractAsync(McpClient client, CancellationToken ct)
+    {
+        var catalog = await client.ListToolsAsync(cancellationToken: ct);
+        if (
+            catalog.Count != ToolCatalog.All.Count
+            || catalog.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count() != catalog.Count
+            || !catalog.All(MatchesContract)
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
+        }
+    }
+
+    private static bool MatchesContract(McpClientTool offered)
+    {
+        var expected = ToolCatalog.All.SingleOrDefault(t => t.Name == offered.Name);
+        var tool = offered.ProtocolTool;
+        return expected is not null
+            && CanonicalJson.Hash(expected.Schema) == CanonicalJson.Hash(tool.InputSchema)
+            && tool.Meta?[IntegrationConstants.ToolContractVersionMeta]?.GetValue<string>() == ToolContracts.Tools
+            && tool.Meta?[IntegrationConstants.ExecutionProfileMeta]?.GetValue<string>()
+                == ExecutionProfiles.PreviewOnly
+            && tool.Annotations?.ReadOnlyHint == true
+            && tool.OutputSchema is JsonElement outputSchema
+            && CanonicalJson.Hash(outputSchema) == CanonicalJson.Hash(OutputContracts.Schema(offered.Name));
+    }
+
+    /// <summary>
+    /// Turns the error of a tool into the refusal of its kind. The tool server sends its own code; the text it
+    /// sends with it is not passed on.
+    /// </summary>
+    private static VairasBaseException ToRefusal(CallToolResult result)
+    {
+        var code = RejectedCode;
+        var text = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text;
+        if (text is not null && text.Length <= MaxErrorTextLength)
+        {
+            using var error = JsonDocument.Parse(text);
+            var candidate = error.RootElement.GetProperty("code").GetString();
+            if (candidate is not null && ToolServerCode().IsMatch(candidate))
+            {
+                code = candidate;
+            }
+
+            // The owner's own stable code explains a business refusal; it replaces the generic one only for refusals.
+            if (
+                code is OwnerConflictCode or OwnerInputRejectedCode
+                && error.RootElement.TryGetProperty("ownerCode", out var owner)
+                && owner.ValueKind == JsonValueKind.String
+                && OwnerCode().IsMatch(owner.GetString()!)
+            )
+            {
+                var reason = FailureReasons.OfOwner(owner.GetString()!);
+                return code == OwnerConflictCode
+                    ? new ConflictException(reason)
+                    : new UnprocessableEntityException(reason);
+            }
+        }
+
+        return code switch
+        {
+            ResourceNotAvailableCode => new NotFoundException(FailureReasons.ResourceNotAvailable),
+            SessionInvalidCode => new UnauthorizedException(FailureReasons.SessionInvalid),
+            ProfileInactiveCode => new ForbiddenException(FailureReasons.ProfileInactive),
+            OwnerConflictCode => new ConflictException(FailureReasons.OwnerConflict),
+            OwnerInputRejectedCode => new UnprocessableEntityException(FailureReasons.OwnerInputRejected),
+            _ => new ServiceUnavailableException(FailureReasons.OfToolServer(code)),
+        };
+    }
+
+    [GeneratedRegex("^[A-Z_]{1,64}$")]
+    private static partial Regex ToolServerCode();
+
+    [GeneratedRegex("^[A-Z][A-Z_]{2,63}$")]
+    private static partial Regex OwnerCode();
 }

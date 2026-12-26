@@ -1,19 +1,9 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Text.Json;
-using Azure;
-using Azure.AI.OpenAI;
-using Azure.Identity;
-using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
-using OpenAI;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
-using AiMessage = Microsoft.Extensions.AI.ChatMessage;
-
 namespace Vairas.ChatBackend.Integrations;
 
+/// <summary>
+/// Sends the conversation to the model deployment in Azure OpenAI and reads its answer: text, or the tools it asks
+/// to be called. What the conversation says is never logged here.
+/// </summary>
 public sealed class AzureModelAdapter(
     ModelOptions options,
     ISystemPrompt prompt,
@@ -21,6 +11,17 @@ public sealed class AzureModelAdapter(
     ILogger<AzureModelAdapter>? logger = null
 ) : IModelAdapter, IDisposable
 {
+    public const int ThrottleRetries = 2;
+
+    private const int MaxOutputTokens = 2048;
+    private const string ToolRole = "tool";
+    private const string ContentFilterCode = "content_filter";
+
+    private static readonly TimeSpan LongestThrottleDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>The answer to a prompt the safety filter of the provider stopped.</summary>
+    private static readonly ModelTurn Filtered = new(null, [], ContentFiltered: true);
+
     private IChatClient? client;
     public bool Enabled => options.Enabled;
     public string PromptVersion => prompt.Version;
@@ -36,11 +37,11 @@ public sealed class AzureModelAdapter(
             !Enabled
             || !options.AllowSyntheticCloud
             || options.RealPersonalDataEnabled
-            || model.Provider != "AzureOpenAI"
+            || model.Provider != IntegrationConstants.ModelProvider
             || model.DeploymentName != options.Deployment
             || model.Region != options.Region
-            || model.EndpointConfigKey != "Model:Endpoint"
-            || model.CredentialSecretRef != "Model:Credential"
+            || model.EndpointConfigKey != ConfigurationConstants.ModelEndpointKey
+            || model.CredentialSecretRef != ConfigurationConstants.ModelCredentialKey
         )
         {
             throw new ServiceUnavailableException(FailureReasons.ModelConfigurationInvalid);
@@ -88,7 +89,7 @@ public sealed class AzureModelAdapter(
         var prompt = new List<AiMessage> { new(ChatRole.System, system) };
         foreach (var message in messages)
         {
-            if (message.Role == "tool")
+            if (message.Role == ToolRole)
             {
                 prompt.Add(
                     new(
@@ -127,8 +128,8 @@ public sealed class AzureModelAdapter(
         }
         var options = new Microsoft.Extensions.AI.ChatOptions
         {
-            Tools = tools.Select(t => (AITool)new Declaration(t)).ToList(),
-            MaxOutputTokens = 2048,
+            Tools = tools.Select(t => (AITool)new ToolDeclaration(t)).ToList(),
+            MaxOutputTokens = MaxOutputTokens,
         };
         ChatResponse response;
         for (var attempt = 0; ; attempt++)
@@ -167,9 +168,6 @@ public sealed class AzureModelAdapter(
         return new(response.Text, calls, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount);
     }
 
-    public const int ThrottleRetries = 2;
-    private static readonly ModelTurn Filtered = new(null, [], ContentFiltered: true);
-
     private static bool IsContentFilter(ClientResultException e)
     {
         try
@@ -177,7 +175,7 @@ public sealed class AzureModelAdapter(
             using var body = JsonDocument.Parse(e.GetRawResponse()?.Content.ToString() ?? "");
             return body.RootElement.TryGetProperty("error", out var error)
                 && error.TryGetProperty("code", out var code)
-                && code.GetString() == "content_filter";
+                && code.GetString() == ContentFilterCode;
         }
         catch (JsonException)
         {
@@ -193,7 +191,7 @@ public sealed class AzureModelAdapter(
         if (
             headers is not null
             && headers.TryGetValue("retry-after-ms", out var ms)
-            && double.TryParse(ms, System.Globalization.CultureInfo.InvariantCulture, out var milliseconds)
+            && double.TryParse(ms, CultureInfo.InvariantCulture, out var milliseconds)
         )
         {
             delay = TimeSpan.FromMilliseconds(milliseconds);
@@ -201,23 +199,19 @@ public sealed class AzureModelAdapter(
         else if (
             headers is not null
             && headers.TryGetValue("retry-after", out var s)
-            && double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+            && double.TryParse(s, CultureInfo.InvariantCulture, out var seconds)
         )
         {
             delay = TimeSpan.FromSeconds(seconds);
         }
 
         return delay < TimeSpan.Zero ? TimeSpan.Zero
-            : delay > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5)
+            : delay > LongestThrottleDelay ? LongestThrottleDelay
             : delay;
     }
 
-    public void Dispose() => client?.Dispose();
-
-    private sealed class Declaration(ToolDefinition definition) : AIFunctionDeclaration
+    public void Dispose()
     {
-        public override string Name => definition.Name;
-        public override string Description => definition.Description;
-        public override JsonElement JsonSchema => definition.Schema;
+        client?.Dispose();
     }
 }

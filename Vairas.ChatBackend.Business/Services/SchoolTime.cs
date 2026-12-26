@@ -19,13 +19,19 @@ public static partial class SchoolTime
     ];
 
     /// <summary>True for an IANA identifier, for example <c>Europe/Vilnius</c>, that this host has rules for.</summary>
-    public static bool Known(string? id) =>
-        !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) && zone.HasIanaId;
+    public static bool Known(string? id)
+    {
+        return !string.IsNullOrWhiteSpace(id)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone)
+            && zone.HasIanaId;
+    }
 
-    public static TimeZoneInfo Zone(string id) =>
-        Known(id)
+    public static TimeZoneInfo Zone(string id)
+    {
+        return Known(id)
             ? TimeZoneInfo.FindSystemTimeZoneById(id)
             : throw new ServiceUnavailableException(FailureReasons.SchoolTimeZoneInvalid);
+    }
 
     /// <summary>The UTC offset in force in the zone at <paramref name="instant"/>, written as <c>+02:00</c>.</summary>
     public static string Offset(TimeZoneInfo zone, DateTimeOffset instant)
@@ -128,13 +134,21 @@ public static partial class SchoolTime
         }
     }
 
-    private static string? SchoolClock(TimeZoneInfo zone, JsonNode? node) =>
-        node is JsonValue value
-        && value.TryGetValue<string>(out var text)
-        && Zoned().IsMatch(text)
-        && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant)
+    private static string? SchoolClock(TimeZoneInfo zone, JsonNode? node)
+    {
+        return
+            node is JsonValue value
+            && value.TryGetValue<string>(out var text)
+            && Zoned().IsMatch(text)
+            && DateTimeOffset.TryParse(
+                text,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var instant
+            )
             ? Local(zone, instant)
             : null;
+    }
 
     /// <summary>A complete ISO 8601 date-time that says which instant it is: it ends with "Z" or an offset.</summary>
     [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?(?:Z|[+-]\d{2}:?\d{2})\z")]

@@ -1,17 +1,14 @@
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
-
 namespace Vairas.ChatBackend.Configuration;
 
-public static class ConfigureTelemetry
+public static class TelemetryConfiguration
 {
     public static IServiceCollection AddServiceTelemetry(this IServiceCollection services, IConfiguration configuration)
     {
-        var exportToCollector = !string.IsNullOrWhiteSpace(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        // Without a collector address the traces and metrics are collected but sent nowhere.
+        var exportToCollector = !string.IsNullOrWhiteSpace(configuration[ConfigurationConstants.OtlpEndpointKey]);
         services
             .AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService("vairas-chat-backend"))
+            .ConfigureResource(resource => resource.AddService(TelemetryConstants.ServiceName))
             .WithTracing(tracing =>
             {
                 tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();

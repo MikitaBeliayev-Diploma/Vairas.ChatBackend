@@ -1,16 +1,19 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
-
 namespace Vairas.ChatBackend.Integrations;
 
+/// <summary>
+/// The token this service calls the owners with as itself. One token is kept and used by every request until it is
+/// about to expire. It is the one class that takes its HTTP client from the factory: it lives as long as the
+/// service does and must not hold a client for that long.
+/// </summary>
 public sealed class WorkloadTokens(IHttpClientFactory clients, DependencyOptions options, TimeProvider clock)
     : IWorkloadTokens,
         IDisposable
 {
+    /// <summary>A token is not used in its last seconds, and one that lives no longer than that is refused.</summary>
+    private const int ExpiryMarginSeconds = 30;
+
+    private const int LongestLifetimeSeconds = 3600;
+
     private readonly SemaphoreSlim gate = new(1);
     private string token = "";
     private DateTimeOffset until;
@@ -20,44 +23,12 @@ public sealed class WorkloadTokens(IHttpClientFactory clients, DependencyOptions
         await gate.WaitAsync(ct);
         try
         {
-            if (until > clock.GetUtcNow().AddSeconds(30))
+            if (until > clock.GetUtcNow().AddSeconds(ExpiryMarginSeconds))
             {
                 return token;
             }
 
-            using var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                new Uri(new Uri(options.AuthBaseUrl), "connect/token")
-            )
-            {
-                Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        ["grant_type"] = "client_credentials",
-                        ["client_id"] = options.ClientId,
-                        ["client_secret"] = options.ClientSecret,
-                        ["scope"] = options.Scope,
-                    }
-                ),
-            };
-            using var response = await clients.CreateClient("owners").SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<TokenReply>(cancellationToken: ct)
-                ?? throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
-            if (
-                !result.TokenType.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
-                || string.IsNullOrWhiteSpace(result.AccessToken)
-                || result.ExpiresIn is < 31 or > 3600
-                || options.Scope.Split(' ').Except(result.Scope.Split(' '), StringComparer.Ordinal).Any()
-            )
-            {
-                throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
-            }
-
+            var result = await RequestAsync(ct);
             token = result.AccessToken;
             until = clock.GetUtcNow().AddSeconds(result.ExpiresIn);
             return token;
@@ -68,12 +39,48 @@ public sealed class WorkloadTokens(IHttpClientFactory clients, DependencyOptions
         }
     }
 
-    public void Dispose() => gate.Dispose();
+    private async Task<WorkloadTokenResponse> RequestAsync(CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri(new Uri(options.AuthBaseUrl), IntegrationConstants.TokenPath)
+        )
+        {
+            Content = new FormUrlEncodedContent(
+                new Dictionary<string, string>
+                {
+                    ["grant_type"] = "client_credentials",
+                    ["client_id"] = options.ClientId,
+                    ["client_secret"] = options.ClientSecret,
+                    ["scope"] = options.Scope,
+                }
+            ),
+        };
+        using var response = await clients.CreateClient(IntegrationConstants.OwnersClientName).SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
+        }
 
-    private sealed record TokenReply(
-        [property: System.Text.Json.Serialization.JsonPropertyName("access_token")] string AccessToken,
-        [property: System.Text.Json.Serialization.JsonPropertyName("token_type")] string TokenType,
-        [property: System.Text.Json.Serialization.JsonPropertyName("expires_in")] int ExpiresIn,
-        string Scope
-    );
+        var result = await response.Content.ReadFromJsonAsync<WorkloadTokenResponse>(cancellationToken: ct)
+            ?? throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
+        if (
+            !result.TokenType.Equals(SecurityConstants.BearerScheme, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(result.AccessToken)
+            || result.ExpiresIn <= ExpiryMarginSeconds
+            || result.ExpiresIn > LongestLifetimeSeconds
+            // Every scope the service asked for has to be granted.
+            || options.Scope.Split(' ').Except(result.Scope.Split(' '), StringComparer.Ordinal).Any()
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.WorkloadTokenRejected);
+        }
+
+        return result;
+    }
+
+    public void Dispose()
+    {
+        gate.Dispose();
+    }
 }

@@ -44,7 +44,7 @@ public sealed class AdapterTests
     {
         using var handler = new WireHandler(_ => Task.FromResult(Reply(new string('x', 524289))));
         using var client = new HttpClient(handler);
-        var tools = new McpTools(new Clients(client), new(), new(), new HttpContextAccessor());
+        var tools = new McpTools(client, new DelegationClient(client, new()), new(), new HttpContextAccessor());
         var actor = new ChatActor(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -254,14 +254,10 @@ public sealed class AdapterTests
         using var client = new HttpClient(handler);
         var context = new DefaultHttpContext();
         context.Items["CorrelationId"] = "synthetic-correlation";
-        var transport = new OwnerTransport(
-            new Clients(client),
-            new Tokens(),
-            new HttpContextAccessor { HttpContext = context }
-        );
+        var transport = new OwnerTransport(client, new Tokens(), new HttpContextAccessor { HttpContext = context });
         var tools = new McpTools(
-            new Clients(client),
-            new(),
+            client,
+            new DelegationClient(client, new()),
             new() { Enabled = false },
             new HttpContextAccessor { HttpContext = context }
         );
@@ -300,7 +296,7 @@ public sealed class AdapterTests
             Task.FromResult(Reply("{\"detail\":\"private-owner-detail\"}", (HttpStatusCode)status))
         );
         using var client = new HttpClient(handler);
-        var transport = new OwnerTransport(new Clients(client), new Tokens(), new HttpContextAccessor());
+        var transport = new OwnerTransport(client, new Tokens(), new HttpContextAccessor());
         var error = await Business.ThrowsBusinessAsync(() =>
             transport.SendAsync("https://localhost:7100", "safe", HttpMethod.Get, null, null, default)
         );

@@ -10,10 +10,10 @@ used in the e2e stack.
 
 | Project | Responsibility |
 |---|---|
-| `Vairas.ChatBackend` | HTTP API: endpoints, `ChatApplication` composition root, `Configuration/Configure*`, owner/MCP/model adapters, startup commands |
-| `Vairas.ChatBackend.Business` | Chat service, run service, ports and contracts |
-| `Vairas.ChatBackend.Domain` | Conversation, run and preview entities |
-| `Vairas.ChatBackend.Persistence` | `ChatDbContext`, migrations, store |
+| `Vairas.ChatBackend` | HTTP API: controllers with their requests and responses, `Program.cs` with `DependencyInjection.AddApi`, `Configuration/*Configuration`, middleware, typed clients of the owners, the tool server and the model (`Integrations/`), the recovery worker (`Workers/`), startup commands |
+| `Vairas.ChatBackend.Business` | Services by subject (conversations, messages, previews, lesson executions, audit), commands and DTOs, interfaces of the repositories and of the outside world |
+| `Vairas.ChatBackend.Domain` | Entities, failure reasons and the exception of each kind of refusal |
+| `Vairas.ChatBackend.Persistence` | `ChatDbContext`, repositories, unit of work, migrations |
 | `Vairas.ChatBackend.Tests` / `.ServiceTests` | Unit/PostgreSQL tests and multi-service HTTP scenarios |
 
 ## Dependencies

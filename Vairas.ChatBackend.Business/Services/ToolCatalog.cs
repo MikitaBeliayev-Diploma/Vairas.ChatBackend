@@ -2,8 +2,9 @@ namespace Vairas.ChatBackend.Business.Services;
 
 public static class ToolCatalog
 {
-    private static JsonElement Schema(string[] required, params (string Name, string Type)[] fields) =>
-        Wire.Element(
+    private static JsonElement Schema(string[] required, params (string Name, string Type)[] fields)
+    {
+        return Wire.Element(
             new
             {
                 type = "object",
@@ -15,6 +16,7 @@ public static class ToolCatalog
                 ),
             }
         );
+    }
 
     /// <summary>
     /// Said in the description of every tool that takes a date-time. The model writes the clock time of the school and
@@ -117,8 +119,10 @@ public static class ToolCatalog
         };
     }
 
-    public static ToolDefinition Definition(string name) =>
-        All.SingleOrDefault(t => t.Name == name) ?? throw new BadRequestException(FailureReasons.ToolNotAllowed);
+    public static ToolDefinition Definition(string name)
+    {
+        return All.SingleOrDefault(t => t.Name == name) ?? throw new BadRequestException(FailureReasons.ToolNotAllowed);
+    }
 
     /// <summary>
     /// Checks the arguments of a tool call and writes them in one exact form: identifiers as lower-case GUIDs, date-times

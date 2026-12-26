@@ -1,6 +1,6 @@
 namespace Vairas.ChatBackend.Configuration;
 
-public static class ConfigureLogging
+public static class LoggingConfiguration
 {
     public static ILoggingBuilder AddJsonLogging(this ILoggingBuilder logging)
     {

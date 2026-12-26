@@ -14,6 +14,15 @@ public sealed partial class CorrelationMiddleware(RequestDelegate next, ILogger<
         return (string?)http.Items[ItemKey] ?? http.TraceIdentifier;
     }
 
+    /// <summary>
+    /// The ID sent with a call to another service: that of the request being served, or a new one when the call is
+    /// made outside a request, as the recovery worker does.
+    /// </summary>
+    public static string GetOutgoingId(HttpContext? http)
+    {
+        return http?.Items[ItemKey]?.ToString() ?? Guid.NewGuid().ToString("D");
+    }
+
     public async Task InvokeAsync(HttpContext http)
     {
         var supplied = http.Request.Headers[ApiConstants.CorrelationIdHeader];

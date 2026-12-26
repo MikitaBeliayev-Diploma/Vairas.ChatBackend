@@ -1,20 +1,31 @@
-using System.Globalization;
-using System.Text.Json;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Configuration.Options;
-using Vairas.ChatBackend.Domain;
-
 namespace Vairas.ChatBackend.Integrations;
 
+/// <summary>
+/// Asks the services that own the data: Authentication whether the session is still open, the gateway who the
+/// user is, School Management what the user may do in a school, and the tool server for everything the assistant
+/// reads or prepares.
+/// </summary>
 public sealed class ChatOwners(OwnerTransport transport, DependencyOptions options, TimeProvider clock, IMcpTools tools)
     : IChatOwners
 {
     public async Task<ChatActor> ReadmitAsync(ChatActor actor, CancellationToken ct)
     {
         var start = clock.GetUtcNow();
+        var sessionValidUntil = await RequireOpenSessionAsync(actor, ct);
+        var userId = await RequireActiveProfileAsync(actor, ct);
+        var trustedUntil = start.AddSeconds(IntegrationConstants.ActorTrustSeconds);
+        return actor with
+        {
+            UserId = userId,
+            ValidUntil = StoredTime.Truncate(sessionValidUntil < trustedUntil ? sessionValidUntil : trustedUntil),
+        };
+    }
+
+    private async Task<DateTimeOffset> RequireOpenSessionAsync(ChatActor actor, CancellationToken ct)
+    {
         var session = await transport.SendAsync(
             options.AuthBaseUrl,
-            "internal/v1/sessions/validate",
+            IntegrationConstants.SessionValidationPath,
             HttpMethod.Post,
             new { identityId = actor.IdentityId, sessionId = actor.SessionId },
             null,
@@ -33,40 +44,42 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
             throw new UnauthorizedException(FailureReasons.SessionInvalid);
         }
 
-        var until = session.GetProperty("validUntil").GetDateTimeOffset();
-        ChatAdmission.RequireFresh(until, clock.GetUtcNow());
+        var validUntil = session.GetProperty("validUntil").GetDateTimeOffset();
+        ChatAdmission.RequireFresh(validUntil, clock.GetUtcNow());
+        return validUntil;
+    }
+
+    /// <summary>Reads the profile with the token of the user, so the gateway answers for that user and nobody else.</summary>
+    private async Task<Guid> RequireActiveProfileAsync(ChatActor actor, CancellationToken ct)
+    {
         var profile = await transport.SendAsync(
             options.BusinessApiBaseUrl,
-            "api/v1/users/me",
+            IntegrationConstants.SelfProfilePath,
             HttpMethod.Get,
             null,
             actor.UserBearer,
             ct,
             concealForbidden: false
         );
-        var user = profile.GetProperty("userId").GetGuid();
-        if (user == Guid.Empty || actor.UserId != Guid.Empty && actor.UserId != user)
+        var userId = profile.GetProperty("userId").GetGuid();
+        if (userId == Guid.Empty || actor.UserId != Guid.Empty && actor.UserId != userId)
         {
             throw new ServiceUnavailableException(FailureReasons.IdentityBindingInvalid);
         }
 
-        if (profile.GetProperty("status").GetString() != "Active")
+        if (profile.GetProperty("status").GetString() != IntegrationConstants.ActiveUserStatus)
         {
             throw new ForbiddenException(FailureReasons.ProfileInactive);
         }
 
-        return actor with
-        {
-            UserId = user,
-            ValidUntil = StoredTime.Truncate(until < start.AddSeconds(30) ? until : start.AddSeconds(30)),
-        };
+        return userId;
     }
 
     public async Task<SchoolAccess> AccessAsync(Guid school, ChatActor actor, CancellationToken ct)
     {
         var result = await transport.SendAsync(
             options.SchoolBaseUrl,
-            "internal/v1/assistant/access",
+            IntegrationConstants.AssistantAccessPath,
             HttpMethod.Post,
             new { schoolId = school, actorUserId = actor.UserId },
             null,
@@ -82,7 +95,10 @@ public sealed class ChatOwners(OwnerTransport transport, DependencyOptions optio
         Guid school,
         ChatActor actor,
         CancellationToken ct
-    ) => tools.CallAsync(name, arguments, school, actor, ct);
+    )
+    {
+        return tools.CallAsync(name, arguments, school, actor, ct);
+    }
 
     public async Task<OwnerPreview> PreviewAsync(
         string name,

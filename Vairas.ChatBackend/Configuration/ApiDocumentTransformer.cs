@@ -1,9 +1,10 @@
-using Microsoft.AspNetCore.OpenApi;
-using Microsoft.OpenApi;
+namespace Vairas.ChatBackend.Configuration;
 
-namespace Vairas.ChatBackend;
-
-public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpenApiDocumentTransformer
+/// <summary>
+/// Completes the generated OpenAPI document with what the code does not say: the description of the service, how
+/// a caller authenticates, the refusals every operation may answer with and the order of tags and paths.
+/// </summary>
+public sealed class ApiDocumentTransformer(IConfiguration configuration) : IOpenApiDocumentTransformer
 {
     /// <summary>Summaries of operations that have no XML documentation comment.</summary>
     private static readonly Dictionary<string, string> Summaries = new(StringComparer.Ordinal)
@@ -28,6 +29,10 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
             "List who requested and confirmed assistant-prepared changes in the school, with outcomes.",
         ["queryRecordedChatConfirmation"] = "Tell a workload whether one exact preview was confirmed by one identity.",
     };
+
+    private const string DefaultAuthBaseUrl = "https://localhost:7100/";
+    private const string UserSecurityScheme = "bearerAuth";
+    private const string WorkloadSecurityScheme = "workloadOAuth";
 
     /// <summary>The order of the tags in the document; the internal checks come after what a person uses.</summary>
     private static readonly string[] TagOrder =
@@ -63,19 +68,42 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
         CancellationToken ct
     )
     {
+        DescribeService(document);
+        AddSecuritySchemes(document);
+        foreach (var (path, item) in document.Paths)
+        {
+            foreach (var (_, operation) in item.Operations ?? [])
+            {
+                RequireToken(document, path, operation);
+                AddRefusals(operation);
+                AddOriginHeader(path, operation);
+                AddSummary(operation);
+            }
+        }
+
+        Order(document);
+        return Task.CompletedTask;
+    }
+
+    private static void DescribeService(OpenApiDocument document)
+    {
         document.Info.Title = "Vairas Chat Backend API";
         document.Info.Version = "1.0.0";
         document.Info.Description =
             "Private school-scoped conversations. PreviewOnlyV1 records consent only. Explicitly enabled ConfirmedLessonActionsV1 executes exact Administrator-approved practical booking and rescheduling with owner receipts and uncertainty recovery. Recorded-evidence queries always report executionAllowed=false; separate Scheduling-only authorization binds one command.";
+    }
+
+    private void AddSecuritySchemes(OpenApiDocument document)
+    {
         document.Components ??= new();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-        document.Components.SecuritySchemes["bearerAuth"] = new OpenApiSecurityScheme
+        document.Components.SecuritySchemes[UserSecurityScheme] = new OpenApiSecurityScheme
         {
             Type = SecuritySchemeType.Http,
             Scheme = "bearer",
             BearerFormat = "JWT",
         };
-        document.Components.SecuritySchemes["workloadOAuth"] = new OpenApiSecurityScheme
+        document.Components.SecuritySchemes[WorkloadSecurityScheme] = new OpenApiSecurityScheme
         {
             Type = SecuritySchemeType.OAuth2,
             Flows = new OpenApiOAuthFlows
@@ -83,104 +111,113 @@ public sealed class ChatDocumentTransformer(IConfiguration configuration) : IOpe
                 ClientCredentials = new OpenApiOAuthFlow
                 {
                     TokenUrl = new Uri(
-                        new Uri(configuration["Dependencies:AuthBaseUrl"] ?? "https://localhost:7100/"),
-                        "connect/token"
+                        new Uri(configuration[ConfigurationConstants.AuthBaseUrlKey] ?? DefaultAuthBaseUrl),
+                        IntegrationConstants.TokenPath
                     ),
                     Scopes = new Dictionary<string, string>
                     {
-                        ["confirmations.validate"] = "Query recorded intent; no dispatch authorization",
-                        ["chat.lesson-actions.authorize"] =
+                        [SecurityConstants.ConfirmationValidateScope] =
+                            "Query recorded intent; no dispatch authorization",
+                        [LessonActions.AuthorizationScope] =
                             "Scheduling-only validation of an exact persisted execution or recovery intent",
                     },
                 },
             },
         };
-        foreach (var (path, item) in document.Paths)
-        {
-            foreach (var (method, operation) in item.Operations ?? [])
+    }
+
+    /// <summary>A person calls with a user token; another service calls an internal route with the scope of that route.</summary>
+    private static void RequireToken(OpenApiDocument document, string path, OpenApiOperation operation)
+    {
+        var internalRoute = path.StartsWith("/internal/", StringComparison.Ordinal);
+        operation.Security =
+        [
+            new()
             {
-                var internalRoute = path.StartsWith("/internal/", StringComparison.Ordinal);
-                operation.Security =
                 [
-                    new()
-                    {
-                        [new OpenApiSecuritySchemeReference(internalRoute ? "workloadOAuth" : "bearerAuth", document)] =
-                            internalRoute
-                                ?
-                                [
-                                    path.Contains("lesson-authorizations", StringComparison.Ordinal)
-                                        ? "chat.lesson-actions.authorize"
-                                        : "confirmations.validate",
-                                ]
-                                : [],
-                    },
-                ];
-                operation.Responses ??= new();
-                foreach (var status in new[] { "400", "401", "403", "404", "409", "422", "429", "503" })
-                {
-                    operation.Responses.TryAdd(
-                        status,
-                        new OpenApiResponse
-                        {
-                            Description = status switch
-                            {
-                                "400" => "Invalid input",
-                                "401" => "Authentication required",
-                                "403" => "Permission denied",
-                                "404" => "Missing or concealed resource",
-                                "409" => "Revision, scope or idempotency conflict",
-                                "422" => "Owner rejected input",
-                                "429" => "Rate limit exceeded",
-                                _ => "Dependency or model unavailable",
-                            },
-                            Content = new Dictionary<string, OpenApiMediaType>
-                            {
-                                ["application/problem+json"] = new()
-                                {
-                                    Schema = new OpenApiSchema { Type = JsonSchemaType.Object },
-                                },
-                            },
-                        }
-                    );
-                }
+                    new OpenApiSecuritySchemeReference(
+                        internalRoute ? WorkloadSecurityScheme : UserSecurityScheme,
+                        document
+                    )
+                ] = internalRoute
+                    ?
+                    [
+                        path.Contains("lesson-authorizations", StringComparison.Ordinal)
+                            ? LessonActions.AuthorizationScope
+                            : SecurityConstants.ConfirmationValidateScope,
+                    ]
+                    : [],
+            },
+        ];
+    }
 
-                if (
-                    path.EndsWith("/confirmations", StringComparison.Ordinal)
-                    || path.EndsWith("/executions", StringComparison.Ordinal)
-                )
-                {
-                    operation.Parameters ??= [];
-                    operation.Parameters.Add(
-                        new OpenApiParameter
-                        {
-                            Name = "Origin",
-                            In = ParameterLocation.Header,
-                            Required = true,
-                            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
-                            Description = "Exact configured first-party HTTPS origin.",
-                        }
-                    );
-                }
-            }
-        }
-
-        foreach (var (namedPath, namedItem) in document.Paths)
+    /// <summary>Every operation may be refused in the same ways; the document says so once for each of them.</summary>
+    private static void AddRefusals(OpenApiOperation operation)
+    {
+        operation.Responses ??= new();
+        foreach (var status in new[] { "400", "401", "403", "404", "409", "422", "429", "503" })
         {
-            foreach (var (namedMethod, named) in namedItem.Operations ?? [])
-            {
-                if (
-                    string.IsNullOrWhiteSpace(named.Summary)
-                    && named.OperationId is { } known
-                    && Summaries.TryGetValue(known, out var summary)
-                )
+            operation.Responses.TryAdd(
+                status,
+                new OpenApiResponse
                 {
-                    named.Summary = summary;
+                    Description = status switch
+                    {
+                        "400" => "Invalid input",
+                        "401" => "Authentication required",
+                        "403" => "Permission denied",
+                        "404" => "Missing or concealed resource",
+                        "409" => "Revision, scope or idempotency conflict",
+                        "422" => "Owner rejected input",
+                        "429" => "Rate limit exceeded",
+                        _ => "Dependency or model unavailable",
+                    },
+                    Content = new Dictionary<string, OpenApiMediaType>
+                    {
+                        [ApiConstants.ProblemContentType] = new()
+                        {
+                            Schema = new OpenApiSchema { Type = JsonSchemaType.Object },
+                        },
+                    },
                 }
-            }
+            );
+        }
+    }
+
+    /// <summary>The header ConfirmationOriginMiddleware requires is not a parameter of any action, so it is added here.</summary>
+    private static void AddOriginHeader(string path, OpenApiOperation operation)
+    {
+        if (
+            !path.EndsWith("/confirmations", StringComparison.Ordinal)
+            && !path.EndsWith("/executions", StringComparison.Ordinal)
+        )
+        {
+            return;
         }
 
-        Order(document);
-        return Task.CompletedTask;
+        operation.Parameters ??= [];
+        operation.Parameters.Add(
+            new OpenApiParameter
+            {
+                Name = "Origin",
+                In = ParameterLocation.Header,
+                Required = true,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                Description = "Exact configured first-party HTTPS origin.",
+            }
+        );
+    }
+
+    private static void AddSummary(OpenApiOperation operation)
+    {
+        if (
+            string.IsNullOrWhiteSpace(operation.Summary)
+            && operation.OperationId is { } known
+            && Summaries.TryGetValue(known, out var summary)
+        )
+        {
+            operation.Summary = summary;
+        }
     }
 
     /// <summary>

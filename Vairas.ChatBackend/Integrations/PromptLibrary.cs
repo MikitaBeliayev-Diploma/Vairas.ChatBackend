@@ -1,10 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
-using Microsoft.Extensions.Options;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Configuration.Options;
-using ChatOptions = Vairas.ChatBackend.Business.Options.ChatOptions;
-
 namespace Vairas.ChatBackend.Integrations;
 
 /// <summary>
@@ -69,10 +62,12 @@ public sealed partial class PromptLibrary : ISystemPrompt
         return Placeholder().Replace(text, match => values[match.Groups[1].Value]);
     }
 
-    public static string Root(PromptOptions options) =>
-        Path.IsPathRooted(options.Directory)
+    public static string Root(PromptOptions options)
+    {
+        return Path.IsPathRooted(options.Directory)
             ? options.Directory
             : Path.Combine(AppContext.BaseDirectory, options.Directory);
+    }
 
     /// <summary>Null when every template is present and well formed; otherwise the reason start-up must fail.</summary>
     public static string? Problem(PromptOptions options)
@@ -110,15 +105,17 @@ public sealed partial class PromptLibrary : ISystemPrompt
                 return $"Prompt template '{name}' has a malformed placeholder.";
             }
 
-            total += System.Text.Encoding.UTF8.GetByteCount(content);
+            total += Encoding.UTF8.GetByteCount(content);
         }
         return total > MaximumBytes ? $"Prompt templates exceed {MaximumBytes} bytes." : null;
     }
 
-    private static string? Load(PromptOptions options) =>
-        Problem(options) is null
+    private static string? Load(PromptOptions options)
+    {
+        return Problem(options) is null
             ? string.Join("\n\n", Templates.Select(name => File.ReadAllText(Path.Combine(Root(options), name)).Trim()))
             : null;
+    }
 
     [GeneratedRegex(@"\{\{([A-Za-z]+)\}\}")]
     private static partial Regex Placeholder();

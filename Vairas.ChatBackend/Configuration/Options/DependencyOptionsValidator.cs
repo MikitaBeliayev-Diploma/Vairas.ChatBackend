@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Options;
-
 namespace Vairas.ChatBackend.Configuration.Options;
 
 public sealed class DependencyOptionsValidator(IHostEnvironment environment) : IValidateOptions<DependencyOptions>
@@ -15,7 +13,10 @@ public sealed class DependencyOptionsValidator(IHostEnvironment environment) : I
             return ValidateOptionsResult.Fail("Configure HTTPS authority, issuer and dependency origins.");
         }
 
-        if (!environment.IsEnvironment("Testing") && string.IsNullOrWhiteSpace(options.ClientSecret))
+        if (
+            !environment.IsEnvironment(ConfigurationConstants.TestingEnvironment)
+            && string.IsNullOrWhiteSpace(options.ClientSecret)
+        )
         {
             return ValidateOptionsResult.Fail("Configure restricted runtime database and workload credentials.");
         }

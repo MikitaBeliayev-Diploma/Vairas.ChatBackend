@@ -4,7 +4,7 @@ namespace Vairas.ChatBackend.Configuration;
 /// Strict JSON contract: no integer enums, no unknown members, no duplicate properties. The controllers and the
 /// OpenAPI document read the same settings.
 /// </summary>
-public static class ConfigureJsonSerialization
+public static class JsonSerializationConfiguration
 {
     public static IServiceCollection AddStrictJsonSerialization(this IServiceCollection services)
     {

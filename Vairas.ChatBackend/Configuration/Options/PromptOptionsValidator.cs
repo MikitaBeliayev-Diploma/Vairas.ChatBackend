@@ -1,6 +1,3 @@
-using Microsoft.Extensions.Options;
-using Vairas.ChatBackend.Integrations;
-
 namespace Vairas.ChatBackend.Configuration.Options;
 
 /// <summary>Fails start-up when a template is missing, empty, too large or uses an unknown placeholder.</summary>
