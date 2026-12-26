@@ -1,46 +1,143 @@
-using System.Net.Http.Json;
-using System.Text.Json;
-using ModelContextProtocol.Client;
-using Vairas.ChatBackend.Business;
-using Vairas.ChatBackend.Domain;
-using Vairas.ConfirmedActions;
-using Vairas.ChatBackend.Configuration.Options;
 namespace Vairas.ChatBackend.Integrations;
 
-public sealed class LessonActionDispatcher(IHttpClientFactory clients, DependencyOptions dependencies, McpOptions options) : ILessonActionDispatcher
+/// <summary>
+/// Sends one confirmed lesson action to the scheduling service through the tool server, or asks what became of
+/// one that was sent before. To carry an action out, the token of the user is exchanged for one that is bound to
+/// exactly that action; to ask about an outcome, the service calls with a token of its own.
+/// </summary>
+public sealed class LessonActionDispatcher(HttpClient http, DelegationClient delegation, McpOptions options)
+    : ILessonActionDispatcher
 {
-    public Task<LessonActionReceipt> ExecuteAsync(LessonAction action, ChatActor actor, CancellationToken ct) => CallAsync(action, actor, ct);
-    public Task<LessonActionReceipt> ResolveAsync(LessonAction action, CancellationToken ct) => CallAsync(action, null, ct);
+    private const string ResolveTool = "resolve_lesson_action";
+    private const string ContractVersion = "confirmed-lesson-actions/1";
+
+    /// <summary>A token of the service itself may live for an hour, one exchanged for a user for a minute.</summary>
+    private const int LongestOwnTokenSeconds = 3600;
+
+    private const int LongestUserTokenSeconds = 60;
+
+    public Task<LessonActionReceipt> ExecuteAsync(LessonAction action, ChatActor actor, CancellationToken ct)
+    {
+        return CallAsync(action, actor, ct);
+    }
+
+    public Task<LessonActionReceipt> ResolveAsync(LessonAction action, CancellationToken ct)
+    {
+        return CallAsync(action, null, ct);
+    }
+
+    /// <param name="actor">The user who confirmed the action; null when only its outcome is asked for.</param>
     private async Task<LessonActionReceipt> CallAsync(LessonAction action, ChatActor? actor, CancellationToken ct)
     {
         LessonActions.Validate(action);
-        if (actor is not null && !options.Enabled) throw ChatErrors.Dependency("MCP_DISABLED");
-        if (!Uri.TryCreate(options.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https" || endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0) throw ChatErrors.Dependency("MCP_CONFIGURATION_INVALID");
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        var fields = new Dictionary<string, string> { ["client_id"] = dependencies.ClientId, ["client_secret"] = dependencies.ClientSecret };
-        if (actor is null) { fields["grant_type"] = "client_credentials"; fields["scope"] = LessonActions.RecoveryScope; }
-        else
+        // An outcome may be asked for even when the tool server is switched off for users.
+        if (actor is not null && !options.Enabled)
         {
-            fields["grant_type"] = "urn:ietf:params:oauth:grant-type:token-exchange"; fields["subject_token"] = actor.UserBearer;
-            fields["subject_token_type"] = "urn:ietf:params:oauth:token-type:access_token"; fields["resource"] = options.Endpoint;
-            fields["scope"] = LessonActions.Scope(action.Binding.Kind); fields["school_id"] = action.Binding.SchoolId.ToString("D");
-            fields["lesson_action"] = JsonSerializer.Serialize(action.Binding, LessonActions.Json);
+            throw new ServiceUnavailableException(FailureReasons.McpDisabled);
         }
-        using var response = await clients.CreateClient("owners").PostAsync(new Uri(new Uri(dependencies.AuthBaseUrl), "connect/token"), new FormUrlEncodedContent(fields), deadline.Token);
-        if (!response.IsSuccessStatusCode) throw ChatErrors.Dependency("DELEGATION_REJECTED");
-        using var tokenJson = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token)); var token = tokenJson.RootElement;
-        if (token.GetProperty("token_type").GetString() != "Bearer" || token.GetProperty("scope").GetString() != fields["scope"] || token.GetProperty("expires_in").GetInt32() is < 1 or > 3600) throw ChatErrors.Dependency("DELEGATION_REJECTED");
-        if (actor is not null && (token.GetProperty("expires_in").GetInt32() > 60 || token.GetProperty("issued_token_type").GetString() != "urn:ietf:params:oauth:token-type:access_token")) throw ChatErrors.Dependency("DELEGATION_REJECTED");
-        using var http = clients.CreateClient("mcp");
-        await using var transport = new HttpClientTransport(new() { Endpoint = endpoint, EnableStandaloneGetStream = false, AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + token.GetProperty("access_token").GetString(), ["X-Correlation-ID"] = Guid.NewGuid().ToString("D") } }, http, ownsHttpClient: false);
-        await using var client = await McpClient.CreateAsync(transport, cancellationToken: deadline.Token);
-        var tool = actor is null ? "resolve_lesson_action" : LessonActions.Tool(action.Binding.Kind);
-        var catalog = await client.ListToolsAsync(cancellationToken: deadline.Token);
-        if (catalog.Count != 1 || catalog[0].Name != tool || catalog[0].ProtocolTool.Meta?["toolContractVersion"]?.GetValue<string>() != "confirmed-lesson-actions/1" || catalog[0].ProtocolTool.Annotations?.ReadOnlyHint != false) throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
-        if (catalog[0].ProtocolTool.Meta?["executionProfile"]?.GetValue<string>() != LessonActions.Profile || LessonActions.Hash(catalog[0].ProtocolTool.InputSchema) != LessonActions.Hash(LessonActions.InputSchema) || catalog[0].ProtocolTool.OutputSchema is not JsonElement outputSchema || LessonActions.Hash(outputSchema) != LessonActions.Hash(LessonActions.OutputSchema)) throw ChatErrors.Dependency("MCP_CONTRACT_MISMATCH");
+
+        var endpoint = McpConnection.RequireEndpoint(options);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(IntegrationConstants.McpCallDeadline);
+        var token = await RequestTokenAsync(action, actor, deadline.Token);
+        await using var connection = await McpConnection.OpenAsync(
+            http,
+            endpoint,
+            token,
+            Guid.NewGuid().ToString("D"),
+            deadline.Token
+        );
+        var tool = actor is null ? ResolveTool : LessonActions.Tool(action.Binding.Kind);
+        await RequireContractAsync(connection.Client, tool, deadline.Token);
         var payload = JsonSerializer.SerializeToElement(action, LessonActions.Json);
-        var result = await client.CallToolAsync(tool, payload.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value), cancellationToken: deadline.Token);
-        if (result.IsError == true || result.StructuredContent is not JsonElement structured || structured.GetRawText().Length > 32768) throw ChatErrors.Dependency("EXECUTION_OUTCOME_UNKNOWN");
-        return structured.Deserialize<LessonActionReceipt>(LessonActions.Json) ?? throw ChatErrors.Dependency("EXECUTION_OUTCOME_UNKNOWN");
+        var result = await connection.Client.CallToolAsync(
+            tool,
+            payload.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value),
+            cancellationToken: deadline.Token
+        );
+        if (
+            result.IsError == true
+            || result.StructuredContent is not JsonElement structured
+            || structured.GetRawText().Length > IntegrationConstants.MaxToolResultSize
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.ExecutionOutcomeUnknown);
+        }
+
+        return structured.Deserialize<LessonActionReceipt>(LessonActions.Json)
+            ?? throw new ServiceUnavailableException(FailureReasons.ExecutionOutcomeUnknown);
+    }
+
+    private async Task<string?> RequestTokenAsync(LessonAction action, ChatActor? actor, CancellationToken ct)
+    {
+        var scope = actor is null ? LessonActions.RecoveryScope : LessonActions.Scope(action.Binding.Kind);
+        using var response = actor is null
+            ? await delegation.RequestOwnAsync(scope, ct)
+            : await delegation.ExchangeAsync(
+                actor.UserBearer,
+                options.Endpoint,
+                scope,
+                action.Binding.SchoolId,
+                JsonSerializer.Serialize(action.Binding, LessonActions.Json),
+                ct
+            );
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
+        }
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var token = document.RootElement;
+        if (
+            token.GetProperty("token_type").GetString() != SecurityConstants.BearerScheme
+            || token.GetProperty("scope").GetString() != scope
+            || token.GetProperty("expires_in").GetInt32() is < 1 or > LongestOwnTokenSeconds
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
+        }
+
+        if (
+            actor is not null
+            && (
+                token.GetProperty("expires_in").GetInt32() > LongestUserTokenSeconds
+                || token.GetProperty("issued_token_type").GetString() != DelegationClient.AccessTokenType
+            )
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.DelegationRejected);
+        }
+
+        return token.GetProperty("access_token").GetString();
+    }
+
+    /// <summary>
+    /// A token of this kind opens exactly one tool. The server has to offer that tool and no other, with the input
+    /// and output schema this service was built with, and marked as one that changes data.
+    /// </summary>
+    private static async Task RequireContractAsync(McpClient client, string tool, CancellationToken ct)
+    {
+        var catalog = await client.ListToolsAsync(cancellationToken: ct);
+        if (
+            catalog.Count != 1
+            || catalog[0].Name != tool
+            || catalog[0].ProtocolTool.Meta?[IntegrationConstants.ToolContractVersionMeta]?.GetValue<string>()
+                != ContractVersion
+            || catalog[0].ProtocolTool.Annotations?.ReadOnlyHint != false
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
+        }
+
+        var offered = catalog[0].ProtocolTool;
+        if (
+            offered.Meta?[IntegrationConstants.ExecutionProfileMeta]?.GetValue<string>() != LessonActions.Profile
+            || LessonActions.Hash(offered.InputSchema) != LessonActions.Hash(LessonActions.InputSchema)
+            || offered.OutputSchema is not JsonElement outputSchema
+            || LessonActions.Hash(outputSchema) != LessonActions.Hash(LessonActions.OutputSchema)
+        )
+        {
+            throw new ServiceUnavailableException(FailureReasons.McpContractMismatch);
+        }
     }
 }

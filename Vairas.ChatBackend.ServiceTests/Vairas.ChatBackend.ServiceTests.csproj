@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup><ItemGroup>
 <ProjectReference Include="../Vairas.ChatBackend/Vairas.ChatBackend.csproj" Aliases="ChatApi"/>
 <ProjectReference Include="../Vairas.ChatBackend.Tests/Vairas.ChatBackend.Tests.csproj" Aliases="ChatTests"/>
+<ProjectReference Include="../Vairas.ChatBackend.Business.Tests/Vairas.ChatBackend.Business.Tests.csproj" Aliases="ChatBusinessTests"/>
 <ProjectReference Include="../../Vairas.SchoolManagement/Vairas.SchoolManagement.Tests/Vairas.SchoolManagement.Tests.csproj" Aliases="SchoolTests"/>
 <ProjectReference Include="../../Vairas.Scheduling/Vairas.Scheduling/Vairas.Scheduling.csproj" Aliases="SchedulingApi"/>
 <ProjectReference Include="../../Vairas.Gateway/Vairas.Gateway/Vairas.Gateway.csproj" Aliases="GatewayApi"/>

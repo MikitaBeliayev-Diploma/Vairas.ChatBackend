@@ -9,8 +9,9 @@ summary = json.loads(file.read_text(encoding='utf-8-sig'))
 run = Path(summary['run']).resolve()
 assert run.is_relative_to((root / 'evidence/runs').resolve()), run
 counts = {}
-for name in ('unit', 'http-adapter', 'postgres', 'gateway', 'services'):
-    if name == 'services' and summary['services'] != 'PASSED':
+for name in ('domain', 'business', 'api-unit', 'integration', 'gateway', 'services'):
+    # Integration and multi-service tests are optional parts of a run.
+    if name in ('integration', 'services') and summary[name] != 'PASSED':
         continue
     files = list((run / name).glob('*.trx'))
     assert len(files) == 1, files

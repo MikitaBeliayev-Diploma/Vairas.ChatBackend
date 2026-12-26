@@ -39,26 +39,32 @@ try {
             dotnet restore Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj --nologo -v quiet;Check 'Service graph restore failed.'
             dotnet test Vairas.ChatBackend.ServiceTests/Vairas.ChatBackend.ServiceTests.csproj -c Release --no-restore --nologo -v quiet --logger 'trx;LogFileName=services.trx' --results-directory (Join-Path $run 'services');Check 'Real service scenarios failed.'
         } else {Write-Output 'Reusing unchanged passed real service scenarios.'}
-        dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistance --startup-project Vairas.ChatBackend --configuration Release --no-build;Check 'Chat model drift.'
+        dotnet ef migrations has-pending-model-changes --project Vairas.ChatBackend.Persistence --startup-project Vairas.ChatBackend --configuration Release --no-build;Check 'Chat model drift.'
     } finally {Pop-Location}
     py -3 Vairas.McpServer/scripts/import-contracts.py --write;Check 'Owner output contracts differ.'
     node Vairas.Gateway/scripts/check-contracts.cjs --write;Check 'Gateway catalogue refresh failed.'
     node Vairas.Gateway/scripts/check-contracts.cjs;Check 'Gateway contract validation failed.'
     py -3 Vairas.ChatBackend/scripts/check-artifacts.py;Check 'Chat artifact validation failed.'
     py -3 Vairas.McpServer/scripts/check-artifacts.py;Check 'MCP artifact validation failed.'
-    foreach($service in @('ChatBackend','McpServer')) {
-        Push-Location (Join-Path $backend "Vairas.$service")
-        try {
-            dotnet test "Vairas.$service.Tests/Vairas.$service.Tests.csproj" -c Release --no-build --no-restore --filter Category=Unit --settings coverage.runsettings --collect:'XPlat Code Coverage' --logger 'trx;LogFileName=unit.trx' --results-directory (Join-Path $run "$service-unit-coverage");Check "Unit coverage failed: $service"
-        } finally {Pop-Location}
-    }
+    # Each layer of Chat is measured by its own unit-test project, built here because the regression run above
+    # builds only Vairas.ChatBackend.Tests; MCP has one test project, already built, with a Unit category.
+    $coverageRuns=@(
+        @{service='ChatBackend';project='Vairas.ChatBackend.Domain.Tests';options=@();packages=@('Vairas.ChatBackend.Domain')},
+        @{service='ChatBackend';project='Vairas.ChatBackend.Business.Tests';options=@();packages=@('Vairas.ChatBackend.Business')},
+        @{service='McpServer';project='Vairas.McpServer.Tests';options=@('--no-build','--no-restore','--filter','Category=Unit');packages=@('Vairas.McpServer.Business','Vairas.McpServer')}
+    )
     $result.unitLineCoverage=@{}
-    foreach($service in @('ChatBackend','McpServer')) {
-        $coverageFile=Get-ChildItem -LiteralPath (Join-Path $run "$service-unit-coverage") -Recurse -Filter 'coverage.cobertura.xml' | Select-Object -First 1
-        if(-not $coverageFile){throw "Missing unit coverage: $service"}
+    foreach($coverageRun in $coverageRuns) {
+        $project=$coverageRun.project;$options=$coverageRun.options
+        $results=Join-Path $run "$project-unit-coverage"
+        Push-Location (Join-Path $backend "Vairas.$($coverageRun.service)")
+        try {
+            dotnet test "$project/$project.csproj" -c Release @options --settings coverage.runsettings --collect:'XPlat Code Coverage' --logger 'trx;LogFileName=unit.trx' --results-directory $results;Check "Unit coverage failed: $project"
+        } finally {Pop-Location}
+        $coverageFile=Get-ChildItem -LiteralPath $results -Recurse -Filter 'coverage.cobertura.xml' | Select-Object -First 1
+        if(-not $coverageFile){throw "Missing unit coverage: $project"}
         [xml]$coverage=Get-Content -Raw -LiteralPath $coverageFile.FullName
-        $packages=if($service -eq 'ChatBackend'){@('Vairas.ChatBackend.Domain','Vairas.ChatBackend.Business')}else{@('Vairas.McpServer.Business','Vairas.McpServer')}
-        foreach($name in $packages){$package=$coverage.coverage.packages.package | Where-Object {$_.name -eq $name};if(-not $package){throw "Missing coverage package: $name"};$rate=[Math]::Round(100*[double]$package.'line-rate',2);if($rate -lt 70){throw "Unit coverage below 70%: ${name}: $rate"};$result.unitLineCoverage[$name]=$rate}
+        foreach($name in $coverageRun.packages){$package=$coverage.coverage.packages.package | Where-Object {$_.name -eq $name};if(-not $package){throw "Missing coverage package: $name"};$rate=[Math]::Round(100*[double]$package.'line-rate',2);if($rate -lt 70){throw "Unit coverage below 70%: ${name}: $rate"};$result.unitLineCoverage[$name]=$rate}
     }
     if($BuildImages) {
         & (Join-Path $PSScriptRoot 'verify-confirmed-images.ps1') -RunPath $run;Check 'Confirmed action image verification failed.'
