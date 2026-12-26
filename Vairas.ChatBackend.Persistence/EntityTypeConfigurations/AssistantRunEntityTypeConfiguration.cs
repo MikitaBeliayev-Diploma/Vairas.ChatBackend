@@ -12,6 +12,8 @@ public sealed class AssistantRunEntityTypeConfiguration : IEntityTypeConfigurati
             run.Id,
         });
         builder.Property(run => run.Id).ValueGeneratedNever();
+        // Stored as text holding the C# name of the value.
+        builder.Property(run => run.Status).HasConversion<string>();
         builder
             .HasOne<Conversation>()
             .WithMany()

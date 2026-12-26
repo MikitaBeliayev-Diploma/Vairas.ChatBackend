@@ -22,12 +22,8 @@ public static class DatabaseProvisioning
             );
         }
 
-        await MigrateAsync();
-
-        // A new context: the migrations may have created the enum types, and the first one read the types before.
         await using var db = new ChatDesignFactory().CreateDbContext([]);
-        await db.Database.OpenConnectionAsync();
-        await ((NpgsqlConnection)db.Database.GetDbConnection()).ReloadTypesAsync();
+        await MigrateAsync(db);
         await GrantRuntimeAsync(db);
         if (args.Contains(RegisterModelArgument, StringComparer.Ordinal))
         {
@@ -39,9 +35,8 @@ public static class DatabaseProvisioning
         );
     }
 
-    private static async Task MigrateAsync()
+    private static async Task MigrateAsync(ChatDbContext db)
     {
-        await using var db = new ChatDesignFactory().CreateDbContext([]);
         await db.Database.OpenConnectionAsync();
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {

@@ -12,9 +12,7 @@ public static class DependencyInjection
         Func<IServiceProvider, string> connectionString
     )
     {
-        services.AddDbContext<ChatDbContext>(
-            (provider, options) => options.UseNpgsql(connectionString(provider), ChatDbContext.Enums)
-        );
+        services.AddDbContext<ChatDbContext>((provider, options) => options.UseNpgsql(connectionString(provider)));
         services.AddScoped<IConversationRepository, ConversationRepository>();
         services.AddScoped<IChatMessageRepository, ChatMessageRepository>();
         services.AddScoped<IAssistantRunRepository, AssistantRunRepository>();

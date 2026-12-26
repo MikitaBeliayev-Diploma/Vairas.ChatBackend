@@ -14,6 +14,9 @@ public sealed class ToolInvocationEntityTypeConfiguration : IEntityTypeConfigura
             invocation.Id,
         });
         builder.Property(invocation => invocation.Id).ValueGeneratedNever();
+        // Both are stored as text holding the C# name of the value.
+        builder.Property(invocation => invocation.Effect).HasConversion<string>();
+        builder.Property(invocation => invocation.Status).HasConversion<string>();
         builder.Property(invocation => invocation.CanonicalArguments).HasColumnType(Json);
         builder.Property(invocation => invocation.Preview).HasColumnType(Json);
         builder.Property(invocation => invocation.ExpectedSourceRevisions).HasColumnType(Json);

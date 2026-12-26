@@ -9,8 +9,6 @@ global using Microsoft.EntityFrameworkCore.Metadata.Builders;
 global using Microsoft.EntityFrameworkCore.Storage;
 global using Microsoft.Extensions.DependencyInjection;
 global using Npgsql;
-global using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
-global using Npgsql.NameTranslation;
 global using NpgsqlTypes;
 global using Vairas.ChatBackend.Business;
 global using Vairas.ChatBackend.Business.Dtos;

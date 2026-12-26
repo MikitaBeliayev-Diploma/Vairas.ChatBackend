@@ -36,7 +36,6 @@ global using Microsoft.OpenApi;
 global using ModelContextProtocol;
 global using ModelContextProtocol.Client;
 global using ModelContextProtocol.Protocol;
-global using Npgsql;
 global using OpenTelemetry.Metrics;
 global using OpenTelemetry.Resources;
 global using OpenTelemetry.Trace;

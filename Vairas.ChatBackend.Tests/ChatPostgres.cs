@@ -68,7 +68,7 @@ public sealed class ChatPostgres : IAsyncLifetime
     public static string Root => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
 
     public static ChatDbContext Context(string connection) =>
-        new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(connection, ChatDbContext.Enums).Options);
+        new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(connection).Options);
 
     /// <summary>The business layer on the real database, with the runtime role, and the doubles of a world around it.</summary>
     public ChatServices Service(TestWorld w, ILessonActionDispatcher? dispatcher = null)

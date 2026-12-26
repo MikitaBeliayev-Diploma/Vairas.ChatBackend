@@ -5,12 +5,6 @@ public sealed partial class ChatDbContext(DbContextOptions<ChatDbContext> option
     /// <summary>Timestamps are stored to the microsecond, the most PostgreSQL keeps.</summary>
     private const int TimestampPrecision = 6;
 
-    /// <summary>
-    /// One instance for every context: Entity Framework compares enum mappings by reference, and a new translator
-    /// per context would make it build its internal services again for each one.
-    /// </summary>
-    private static readonly NpgsqlNullNameTranslator EnumLabels = new();
-
     public DbSet<Conversation> Conversations => Set<Conversation>();
 
     public DbSet<ChatMessage> Messages => Set<ChatMessage>();
@@ -22,17 +16,6 @@ public sealed partial class ChatDbContext(DbContextOptions<ChatDbContext> option
     public DbSet<ActionConfirmation> ActionConfirmations => Set<ActionConfirmation>();
 
     public DbSet<ModelDeployment> ModelDeployments => Set<ModelDeployment>();
-
-    /// <summary>The five PostgreSQL enum types of the schema; their labels are the names of the C# values.</summary>
-    public static void Enums(NpgsqlDbContextOptionsBuilder options)
-    {
-        var names = EnumLabels;
-        options.MapEnum<ConversationStatus>("conversation_status", nameTranslator: names);
-        options.MapEnum<MessageRole>("message_role", nameTranslator: names);
-        options.MapEnum<RunStatus>("run_status", nameTranslator: names);
-        options.MapEnum<ToolEffect>("tool_effect", nameTranslator: names);
-        options.MapEnum<InvocationStatus>("invocation_status", nameTranslator: names);
-    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

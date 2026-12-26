@@ -12,6 +12,8 @@ public sealed class ChatMessageEntityTypeConfiguration : IEntityTypeConfiguratio
             message.Id,
         });
         builder.Property(message => message.Id).ValueGeneratedNever();
+        // Stored as text holding the C# name of the value.
+        builder.Property(message => message.Role).HasConversion<string>();
         builder
             .HasIndex(message => new
             {

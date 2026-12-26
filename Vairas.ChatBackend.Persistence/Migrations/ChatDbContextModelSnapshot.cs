@@ -4,8 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
-using Vairas.ChatBackend.Domain;
-using Vairas.ChatBackend.Persistence;
+using Vairas.ChatBackend.Persistence.DataAccess;
 
 #nullable disable
 
@@ -21,14 +20,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "conversation_status", new[] { "Archived", "Open" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "invocation_status", new[] { "AwaitingConfirmation", "Cancelled", "Confirmed", "Executing", "Expired", "Failed", "Prepared", "Rejected", "Succeeded", "Unknown" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "message_role", new[] { "Assistant", "User" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "run_status", new[] { "AwaitingConfirmation", "Cancelled", "Completed", "Failed", "Queued", "Running" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "tool_effect", new[] { "Read", "Write" });
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ActionConfirmation", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ActionConfirmation", b =>
                 {
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uuid")
@@ -62,7 +56,7 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("action_confirmation", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.AssistantRun", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.AssistantRun", b =>
                 {
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uuid")
@@ -134,8 +128,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                         .HasColumnType("timestamp(6) with time zone")
                         .HasColumnName("started_at");
 
-                    b.Property<RunStatus>("Status")
-                        .HasColumnType("run_status")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("status");
 
                     b.Property<Guid>("TriggerMessageId")
@@ -153,7 +148,7 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("assistant_run", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ChatMessage", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ChatMessage", b =>
                 {
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uuid")
@@ -181,8 +176,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                         .HasColumnType("timestamp(6) with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<MessageRole>("Role")
-                        .HasColumnType("message_role")
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("role");
 
                     b.Property<long>("SequenceNo")
@@ -200,7 +196,7 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("chat_message", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.Conversation", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.Conversation", b =>
                 {
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uuid")
@@ -250,8 +246,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("revision");
 
-                    b.Property<ConversationStatus>("Status")
-                        .HasColumnType("conversation_status")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("status");
 
                     b.Property<string>("Title")
@@ -269,7 +266,7 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("conversation", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ModelDeployment", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ModelDeployment", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -327,7 +324,7 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("ai_model_deployment", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ToolInvocation", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ToolInvocation", b =>
                 {
                     b.Property<Guid>("SchoolId")
                         .HasColumnType("uuid")
@@ -355,8 +352,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                         .HasColumnType("timestamp(6) with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<ToolEffect>("Effect")
-                        .HasColumnType("tool_effect")
+                    b.Property<string>("Effect")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("effect");
 
                     b.Property<string>("ErrorCode")
@@ -415,8 +413,9 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                         .HasColumnType("timestamp(6) with time zone")
                         .HasColumnName("started_at");
 
-                    b.Property<InvocationStatus>("Status")
-                        .HasColumnType("invocation_status")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("status");
 
                     b.Property<string>("TargetContext")
@@ -447,65 +446,65 @@ namespace Vairas.ChatBackend.Persistence.Migrations
                     b.ToTable("tool_invocation", (string)null);
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ActionConfirmation", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ActionConfirmation", b =>
                 {
-                    b.HasOne("Vairas.ChatBackend.Domain.Conversation", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.Conversation", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Vairas.ChatBackend.Domain.ToolInvocation", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.ToolInvocation", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId", "InvocationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.AssistantRun", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.AssistantRun", b =>
                 {
-                    b.HasOne("Vairas.ChatBackend.Domain.ModelDeployment", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.ModelDeployment", null)
                         .WithMany()
                         .HasForeignKey("ModelDeploymentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Vairas.ChatBackend.Domain.Conversation", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.Conversation", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Vairas.ChatBackend.Domain.ChatMessage", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.ChatMessage", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId", "ResponseMessageId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("Vairas.ChatBackend.Domain.ChatMessage", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.ChatMessage", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId", "TriggerMessageId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ChatMessage", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ChatMessage", b =>
                 {
-                    b.HasOne("Vairas.ChatBackend.Domain.Conversation", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.Conversation", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Vairas.ChatBackend.Domain.ToolInvocation", b =>
+            modelBuilder.Entity("Vairas.ChatBackend.Domain.Entities.ToolInvocation", b =>
                 {
-                    b.HasOne("Vairas.ChatBackend.Domain.Conversation", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.Conversation", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Vairas.ChatBackend.Domain.AssistantRun", null)
+                    b.HasOne("Vairas.ChatBackend.Domain.Entities.AssistantRun", null)
                         .WithMany()
                         .HasForeignKey("SchoolId", "ConversationId", "RunId")
                         .OnDelete(DeleteBehavior.Restrict)

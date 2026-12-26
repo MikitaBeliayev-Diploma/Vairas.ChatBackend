@@ -9,6 +9,6 @@ public sealed class ChatDesignFactory : IDesignTimeDbContextFactory<ChatDbContex
     public ChatDbContext CreateDbContext(string[] args)
     {
         var connection = Environment.GetEnvironmentVariable(ConnectionVariable) ?? DesignConnection;
-        return new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(connection, ChatDbContext.Enums).Options);
+        return new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(connection).Options);
     }
 }
