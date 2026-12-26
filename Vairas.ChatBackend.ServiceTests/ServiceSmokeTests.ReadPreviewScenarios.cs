@@ -1,3 +1,4 @@
+extern alias ChatBusinessTests;
 extern alias ChatTests;
 extern alias LearningApi;
 extern alias SchoolTests;
@@ -18,7 +19,7 @@ using Vairas.Scheduling.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
 using Vairas.SchoolManagement.Domain;
-using ModelFixture = ChatTests::Vairas.ChatBackend.Tests.TestModel;
+using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
 using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
 

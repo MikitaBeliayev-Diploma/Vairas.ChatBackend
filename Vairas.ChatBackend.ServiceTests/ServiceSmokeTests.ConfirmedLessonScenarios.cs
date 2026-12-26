@@ -1,4 +1,5 @@
 extern alias ChatApi;
+extern alias ChatBusinessTests;
 extern alias ChatTests;
 extern alias GatewayApi;
 extern alias McpApi;
@@ -22,10 +23,9 @@ using Vairas.ChatBackend.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
 using ILessonExecutionService = Vairas.ChatBackend.Business.Interfaces.ILessonExecutionService;
-using IModelAdapter = Vairas.ChatBackend.Business.Interfaces.IModelAdapter;
-using ModelFixture = ChatTests::Vairas.ChatBackend.Tests.TestModel;
+using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
-using PgFixture = ChatTests::Vairas.ChatBackend.Tests.ChatPostgres;
+using PgFixture = ChatTests::Vairas.ChatBackend.Tests.Infrastructure.ChatPostgres;
 using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
 using VehicleDb = Vairas.VehicleManagement.Persistence.DataAccess.VehicleDbContext;
 
@@ -588,7 +588,7 @@ public sealed partial class ServiceSmokeTests
             b.ConfigureServices(s =>
             {
                 s.AddSingleton(new ChatApi::Vairas.ChatBackend.Configuration.Options.McpOptions { Enabled = true });
-                s.AddSingleton<IModelAdapter>(model);
+                s.AddSingleton(model.Object);
                 s.AddHttpClient("owners").ConfigurePrimaryHttpMessageHandler(() => routing);
                 s.AddHttpClient("mcp").ConfigurePrimaryHttpMessageHandler(() => routing);
                 foreach (var name in new[] { "User", "Workload" })

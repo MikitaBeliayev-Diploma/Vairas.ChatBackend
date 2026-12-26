@@ -14,7 +14,10 @@ used in the e2e stack.
 | `Vairas.ChatBackend.Business` | Services by subject (conversations, messages, previews, lesson executions, audit), commands and DTOs, interfaces of the repositories and of the outside world |
 | `Vairas.ChatBackend.Domain` | Entities, failure reasons and the exception of each kind of refusal |
 | `Vairas.ChatBackend.Persistence` | `ChatDbContext`, repositories, unit of work, migrations |
-| `Vairas.ChatBackend.Tests` / `.ServiceTests` | Unit/PostgreSQL tests and multi-service HTTP scenarios |
+| `Vairas.ChatBackend.Domain.Tests` | Unit tests of the entities |
+| `Vairas.ChatBackend.Business.Tests` | Unit tests of the services on Moq doubles; needs no Docker |
+| `Vairas.ChatBackend.Tests` | Integration tests: the API over HTTP (`Api/`) and the database rules (`Database/`) on PostgreSQL in a container; unit tests of the API project's own classes (`Integrations/`, `Configuration/`) |
+| `Vairas.ChatBackend.ServiceTests` | Chat with the real neighbour services, each on its own database |
 
 ## Dependencies
 
@@ -48,8 +51,15 @@ The complete local stack is started from `../local/Start.ps1`. The confirmed-act
 ## Tests
 
 ```powershell
-dotnet test Vairas.ChatBackend.slnx             # Docker required for PostgreSQL tests
-./scripts/verify.ps1 -SkipIntegration           # unit tests with the coverage gate
+dotnet test Vairas.ChatBackend.slnx             # Docker required for the integration tests
+./scripts/verify.ps1 -SkipIntegration           # unit tests with the 70 % coverage gate, no Docker
+./scripts/verify.ps1                            # the same and the integration tests
+```
+
+Unit tests have the category `Unit`, integration tests `Integration`:
+
+```powershell
+dotnet test Vairas.ChatBackend.Tests --filter TestCategory=Unit
 ```
 
 API exports: `api/`. Extended notes, design sources, validation reports and evidence:
