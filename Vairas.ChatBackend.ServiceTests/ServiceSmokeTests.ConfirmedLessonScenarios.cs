@@ -20,13 +20,18 @@ using Npgsql;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
-using Vairas.Scheduling.Domain;
-using Vairas.Scheduling.Persistance;
+using Vairas.Scheduling.Domain.Constants;
+using Vairas.Scheduling.Domain.Entities;
+using Vairas.Scheduling.Domain.Exceptions;
+using Vairas.Scheduling.Business.Interfaces;
+using Vairas.Scheduling.Business.Tests.Infrastructure;
+using Vairas.Scheduling.Persistence;
+using Vairas.Scheduling.Persistence.DataAccess;
 using ILessonExecutionService = Vairas.ChatBackend.Business.Interfaces.ILessonExecutionService;
 using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.Infrastructure.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.Infrastructure.ChatPostgres;
-using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
+using SchedulingFixture = Vairas.Scheduling.Business.Tests.Infrastructure.TestWorld;
 using VehicleDb = Vairas.VehicleManagement.Persistence.DataAccess.VehicleDbContext;
 
 namespace Vairas.ChatBackend.ServiceTests;
@@ -120,7 +125,7 @@ public sealed partial class ServiceSmokeTests
             fixture.Clock.Now = DateTimeOffset.UtcNow;
             await using (
                 var db = new SchedulingDbContext(
-                    new DbContextOptionsBuilder<SchedulingDbContext>().UseScheduling(schedule.Owner).Options
+                    new DbContextOptionsBuilder<SchedulingDbContext>().UseNpgsql(schedule.Owner).Options
                 )
             )
             {

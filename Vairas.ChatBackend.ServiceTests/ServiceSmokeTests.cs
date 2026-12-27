@@ -27,14 +27,19 @@ using NUnit.Framework;
 using Testcontainers.PostgreSql;
 using Vairas.ChatBackend.Business;
 using Vairas.Scheduling.Business;
-using Vairas.Scheduling.Domain;
-using Vairas.Scheduling.Persistance;
+using Vairas.Scheduling.Domain.Constants;
+using Vairas.Scheduling.Domain.Entities;
+using Vairas.Scheduling.Domain.Exceptions;
+using Vairas.Scheduling.Business.Interfaces;
+using Vairas.Scheduling.Business.Tests.Infrastructure;
+using Vairas.Scheduling.Persistence;
+using Vairas.Scheduling.Persistence.DataAccess;
 using Vairas.SchoolManagement.Domain.Entities;
 using ConfirmationQuery = ChatApi::Vairas.ChatBackend.Controllers.Validations.Requests.ConfirmationQuery;
 using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
 using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.Infrastructure.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.Infrastructure.ChatPostgres;
-using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
+using SchedulingFixture = Vairas.Scheduling.Business.Tests.Infrastructure.TestWorld;
 
 namespace Vairas.ChatBackend.ServiceTests;
 
@@ -110,7 +115,7 @@ public sealed partial class ServiceSmokeTests
             }
             await using (
                 var db = new SchedulingDbContext(
-                    new DbContextOptionsBuilder<SchedulingDbContext>().UseScheduling(schedule.Owner).Options
+                    new DbContextOptionsBuilder<SchedulingDbContext>().UseNpgsql(schedule.Owner).Options
                 )
             )
             {
@@ -761,7 +766,9 @@ public sealed partial class ServiceSmokeTests
             b.ConfigureServices(s =>
             {
                 s.AddSingleton<TimeProvider>(fixture.Clock);
-                s.AddSingleton<IOwners>(fixture);
+                // The school, vehicle, learning, chat and user clients of Scheduling answer from the test world; its
+                // reservation authority stays the real one on PostgreSQL.
+                TestDatabase.AddDependencies(s, [.. fixture.Doubles.Where(x => x is not IReservationAuthority)]);
                 s.AddHttpClient("dependencies").ConfigurePrimaryHttpMessageHandler(() => new OwnerRouting(owners));
                 foreach (var name in new[] { "User", "Workload" })
                 {
@@ -811,7 +818,7 @@ public sealed partial class ServiceSmokeTests
             Authority = Connection("cs_authority");
             await using (
                 var db = new SchedulingDbContext(
-                    new DbContextOptionsBuilder<SchedulingDbContext>().UseScheduling(Owner).Options
+                    new DbContextOptionsBuilder<SchedulingDbContext>().UseNpgsql(Owner).Options
                 )
             )
             {
