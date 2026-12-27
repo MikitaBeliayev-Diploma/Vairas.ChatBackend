@@ -26,7 +26,7 @@ Local origin `https://localhost:7800`.
 
 ## Essential configuration
 
-Options are bound and validated at startup (`Configuration/ConfigureOptions.cs`). Use `__` in environment variables.
+Options are bound and validated at startup (`Configuration/OptionsConfiguration.cs`). Use `__` in environment variables.
 
 | Section | Notes |
 |---|---|
