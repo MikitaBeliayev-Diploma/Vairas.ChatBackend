@@ -24,7 +24,7 @@ using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
 using ILessonExecutionService = Vairas.ChatBackend.Business.Interfaces.ILessonExecutionService;
 using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
-using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
+using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.Infrastructure.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.Infrastructure.ChatPostgres;
 using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
 using VehicleDb = Vairas.VehicleManagement.Persistence.DataAccess.VehicleDbContext;
