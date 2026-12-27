@@ -46,12 +46,14 @@ try {
     node Vairas.Gateway/scripts/check-contracts.cjs;Check 'Gateway contract validation failed.'
     py -3 Vairas.ChatBackend/scripts/check-artifacts.py;Check 'Chat artifact validation failed.'
     py -3 Vairas.McpServer/scripts/check-artifacts.py;Check 'MCP artifact validation failed.'
-    # Each layer of Chat is measured by its own unit-test project, built here because the regression run above
-    # builds only Vairas.ChatBackend.Tests; MCP has one test project, already built, with a Unit category.
+    # Each layer is measured by its own unit tests. The unit-test projects of the business layers are built here,
+    # because the regression run above builds only the Vairas.<Service>.Tests projects; the hosts are already built
+    # and their unit tests are picked by category.
     $coverageRuns=@(
         @{service='ChatBackend';project='Vairas.ChatBackend.Domain.Tests';options=@();packages=@('Vairas.ChatBackend.Domain')},
         @{service='ChatBackend';project='Vairas.ChatBackend.Business.Tests';options=@();packages=@('Vairas.ChatBackend.Business')},
-        @{service='McpServer';project='Vairas.McpServer.Tests';options=@('--no-build','--no-restore','--filter','Category=Unit');packages=@('Vairas.McpServer.Business','Vairas.McpServer')}
+        @{service='McpServer';project='Vairas.McpServer.Business.Tests';options=@();packages=@('Vairas.McpServer.Business')},
+        @{service='McpServer';project='Vairas.McpServer.Tests';options=@('--no-build','--no-restore','--filter','TestCategory=Unit');packages=@('Vairas.McpServer')}
     )
     $result.unitLineCoverage=@{}
     foreach($coverageRun in $coverageRuns) {
