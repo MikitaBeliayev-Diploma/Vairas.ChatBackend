@@ -257,7 +257,7 @@ public sealed partial class ServiceSmokeTests
 
                     b.Configuration["AllowedHosts"] = "127.0.0.1";
                     b.WebHost.UseUrls("http://127.0.0.1:0");
-                    foreach (var service in GatewayApi::Vairas.Gateway.Configuration.ProxyConfiguration.ServiceNames)
+                    foreach (var service in GatewayApi::Vairas.Gateway.Constants.IntegrationConstants.ServiceNames)
                     {
                         b.Services.Configure<JwtBearerOptions>(service, o =>
                             o.ConfigurationManager = Metadata(owners.Auth)
