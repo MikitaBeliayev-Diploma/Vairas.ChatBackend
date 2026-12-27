@@ -11,7 +11,8 @@ public static class HttpContextExtensions
         int status,
         string code,
         string title,
-        CancellationToken ct = default
+        CancellationToken ct = default,
+        string? reason = null
     )
     {
         // Part of another answer is already on its way; a problem cannot be appended to it.
@@ -30,6 +31,11 @@ public static class HttpContextExtensions
         };
         problem.Extensions[ApiConstants.ProblemCodeField] = code;
         problem.Extensions[ApiConstants.ProblemCorrelationIdField] = CorrelationMiddleware.GetId(http);
+        if (reason is not null)
+        {
+            problem.Extensions[ApiConstants.ProblemReasonField] = reason;
+        }
+
         problem.Extensions[ApiConstants.ProblemTraceIdField] = Activity.Current?.TraceId.ToString()
             ?? http.TraceIdentifier;
         return http.Response.WriteAsJsonAsync(

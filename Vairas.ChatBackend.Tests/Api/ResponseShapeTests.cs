@@ -142,6 +142,39 @@ public sealed class ResponseShapeTests : IntegrationTestBase
         Assert.That(title, Is.EqualTo(reason.Message));
     }
 
+    [Test]
+    public async Task A_refusal_of_a_service_names_the_code_of_its_reason_beside_the_code_of_its_kind()
+    {
+        await using var factory = new ChatFactory(Database);
+        using var client = factory.Client();
+        var school = factory.World.School;
+        var session = await Session(factory, client);
+        using var stale = Command(
+            HttpMethod.Post,
+            $"{Sessions}/{session}/archive?schoolId={school}",
+            factory.Token(),
+            "{\"expectedRevision\":41}"
+        );
+        using var unknown = Command(HttpMethod.Get, "/api/v1/chat/unknown", factory.Token());
+
+        using var refused = await client.SendAsync(stale);
+        using var missing = await client.SendAsync(unknown);
+
+        using var refusal = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        using var bare = JsonDocument.Parse(await missing.Content.ReadAsStringAsync());
+        Assert.Multiple(() =>
+        {
+            Assert.That(refusal.RootElement.GetProperty("code").GetString(), Is.EqualTo("RESOURCE_CONFLICT"));
+            Assert.That(
+                refusal.RootElement.GetProperty("reason").GetString(),
+                Is.EqualTo(FailureReasons.RevisionConflict.Code)
+            );
+            // A status that no service refused has a code and no reason.
+            Assert.That(bare.RootElement.GetProperty("code").GetString(), Is.EqualTo("HTTP_ERROR"));
+            Assert.That(bare.RootElement.TryGetProperty("reason", out _), Is.False);
+        });
+    }
+
     private static HttpRequestMessage Command(HttpMethod method, string address, string token, string? body = null)
     {
         var request = new HttpRequestMessage(method, address);

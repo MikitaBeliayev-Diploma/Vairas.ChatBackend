@@ -10,6 +10,7 @@ public static class ApiConstants
     public const string ProblemType = "about:blank";
     public const string ProblemCodeField = "code";
     public const string ProblemCorrelationIdField = "correlationId";
+    public const string ProblemReasonField = "reason";
     public const string ProblemTraceIdField = "traceId";
 
     /// <summary>The title of a problem that has no reason of its own to name.</summary>

@@ -37,7 +37,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             (exception as VairasBaseException)?.Reason.Code,
             CorrelationMiddleware.GetId(http)
         );
-        await http.WriteProblemAsync(status, code, title, ct);
+        await http.WriteProblemAsync(status, code, title, ct, (exception as VairasBaseException)?.Reason.Code);
         return true;
     }
 }
