@@ -14,13 +14,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
-using Vairas.LearningTracking.Persistance;
+using Vairas.LearningTracking.Persistence.DataAccess;
 using Vairas.Scheduling.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
-using Vairas.SchoolManagement.Domain;
+using Vairas.SchoolManagement.Domain.Entities;
 using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
-using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
+using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.Infrastructure.IntegrationEnvironment;
 using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
 
 namespace Vairas.ChatBackend.ServiceTests;
@@ -291,7 +291,7 @@ public sealed partial class ServiceSmokeTests
             Runtime = Connection("cm_runtime");
             await using (
                 var db = new LearningDbContext(
-                    new DbContextOptionsBuilder<LearningDbContext>().UseLearning(Owner).Options
+                    new DbContextOptionsBuilder<LearningDbContext>().UseNpgsql(Owner).Options
                 )
             )
             {

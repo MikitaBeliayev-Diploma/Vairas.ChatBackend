@@ -29,10 +29,10 @@ using Vairas.ChatBackend.Business;
 using Vairas.Scheduling.Business;
 using Vairas.Scheduling.Domain;
 using Vairas.Scheduling.Persistance;
-using Vairas.SchoolManagement.Domain;
+using Vairas.SchoolManagement.Domain.Entities;
 using ConfirmationQuery = ChatApi::Vairas.ChatBackend.Controllers.Validations.Requests.ConfirmationQuery;
 using ModelFixture = ChatBusinessTests::Vairas.ChatBackend.Business.Tests.Infrastructure.TestModel;
-using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.IntegrationEnvironment;
+using OwnersFixture = SchoolTests::Vairas.SchoolManagement.Tests.Infrastructure.IntegrationEnvironment;
 using PgFixture = ChatTests::Vairas.ChatBackend.Tests.Infrastructure.ChatPostgres;
 using SchedulingFixture = Vairas.Scheduling.Tests.TestWorld;
 
