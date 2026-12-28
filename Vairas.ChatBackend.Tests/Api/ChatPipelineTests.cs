@@ -183,6 +183,29 @@ public sealed class ChatPipelineTests : IntegrationTestBase
         Assert.That(await factory.RowsAsync<ActionConfirmation>(), Is.Empty);
     }
 
+    [TestCase("confirmations/")]
+    [TestCase("executions/")]
+    [TestCase("confirmations//")]
+    public async Task A_trailing_slash_does_not_let_a_decision_past_the_origin_check(string end)
+    {
+        await using var factory = new ChatFactory(Database);
+        using var client = factory.Client();
+        using var request = Request(
+            HttpMethod.Post,
+            $"/api/v1/chat/action-previews/{Guid.NewGuid()}/{end}?schoolId={factory.World.School}",
+            factory.Token(),
+            new ApprovalRequest(Guid.NewGuid(), new string('a', 64), true)
+        );
+        request.Headers.Add("Origin", "https://evil.invalid");
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        using var response = await client.SendAsync(request);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("TRUSTED_CONFIRMATION_ORIGIN_REQUIRED"));
+        Assert.That(await factory.RowsAsync<ActionConfirmation>(), Is.Empty);
+    }
+
     [TestCase(
         "{\"schoolId\":\"11111111-1111-4111-8111-111111111111\",\"ownerUserId\":\"11111111-1111-4111-8111-111111111111\"}"
     )]

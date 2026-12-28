@@ -26,11 +26,13 @@ public sealed class ConfirmationOriginMiddleware(RequestDelegate next, IOptions<
 
     private static bool IsDecision(HttpRequest request)
     {
+        // Routing finds the same action with a slash at the end, so the slash is not part of the comparison.
+        var path = request.Path.Value!.TrimEnd('/');
         return HttpMethods.IsPost(request.Method)
             && request.Path.StartsWithSegments(PreviewPathPrefix)
             && (
-                request.Path.Value!.EndsWith(ConfirmationPathEnd, StringComparison.OrdinalIgnoreCase)
-                || request.Path.Value!.EndsWith(ExecutionPathEnd, StringComparison.OrdinalIgnoreCase)
+                path.EndsWith(ConfirmationPathEnd, StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(ExecutionPathEnd, StringComparison.OrdinalIgnoreCase)
             );
     }
 
